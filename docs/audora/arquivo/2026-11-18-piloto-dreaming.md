@@ -3,10 +3,10 @@ id: piloto-dreaming
 estado: delivered
 origem: humano
 depende-de: [dreaming-avaliado]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream, templates/dream-pilot-plan-schema.json, tests/test-dream-pilot.sh, skills/memory/references/dreaming.md, README.md, README.pt-BR.md]
 keywords: [dreaming, piloto, preparo, custo, inspecao]
 resumo: Preparar um piloto manual revisável sem executar modelos ou ativar operação contínua.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # piloto-dreaming
@@ -59,3 +59,9 @@ Resultado humano aprovado; sync pós-commit pendente. Nenhum piloto real executa
 não disponíveis. O humano escolheu adaptar para Codex; implementação registrada
 no nó dreaming-codex. Dados reais permanecem
 não selecionados. Diagnóstico: local: docs/audora/e2e/preparacao-piloto-real.md.
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

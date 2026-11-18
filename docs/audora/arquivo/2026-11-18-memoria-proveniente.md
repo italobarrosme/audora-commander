@@ -3,10 +3,10 @@ id: memoria-proveniente
 estado: delivered
 origem: humano
 depende-de: [distribuicao-verificavel]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/memory-provenance, templates/memory-event-schema.json, templates/memory-snapshot-schema.json, skills/memory/references/proveniencia.md, skills/memory/references/registrar-no.md, skills/validate/references/sync.md, tests/test-memory-provenance.sh, tests/test-memory-operations.sh, README.md, README.pt-BR.md]
 keywords: [provenance, memoria, hashes, autoria, drift, auditoria]
 resumo: Registrar observações verificáveis de alterações da memória sem inventar autoria nem publicar conteúdo sensível.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # memoria-proveniente
@@ -61,3 +61,9 @@ Nenhum Git mutante, modelo real ou alteração de instalação pessoal.
 relatório: local: docs/audora/e2e/e2e-memoria-proveniente.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

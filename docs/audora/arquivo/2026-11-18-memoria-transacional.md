@@ -3,10 +3,10 @@ id: memoria-transacional
 estado: delivered
 origem: humano
 depende-de: [memoria-proveniente]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/memory-store, templates/memory-transaction-schema.json, skills/memory/references/transacoes.md, tests/memory-store-lib.sh, tests/test-memory-store.sh, tests/test-memory-recovery.sh, tests/test-memory-concurrency.sh, README.md, README.pt-BR.md]
 keywords: [transacao, memoria, lock, cas, recovery, rollback]
 resumo: Persistir memória por gateway cooperativo com conflito de revisão e recuperação baseada em bytes duráveis.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # memoria-transacional
@@ -67,3 +67,9 @@ Fsync de diretório e durabilidade contra falha física de energia não são gar
 relatório: local: docs/audora/e2e/e2e-memoria-transacional.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

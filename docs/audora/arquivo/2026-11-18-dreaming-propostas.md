@@ -3,10 +3,10 @@ id: dreaming-propostas
 estado: delivered
 origem: humano
 depende-de: [memoria-proveniente, telemetria-local]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream, hooks/dream-executor, agents/curador.md, templates/dream-run-schema.json, templates/dream-finding-schema.json, templates/dream-proposal-schema.json, templates/dream-policy.json, skills/memory/references/dreaming.md, tests/test-dream-orchestrator.sh, README.md, README.pt-BR.md]
 keywords: [dreaming, propostas, corpus, curadoria, evidencias, orçamento]
 resumo: Gerar propostas revisáveis com evidências de corpus selecionado sem publicar memória.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # dreaming-propostas
@@ -61,3 +61,9 @@ pagas, autenticação de histórico e inferência causal a partir de hashes.
 relatório: local: docs/audora/e2e/e2e-dreaming-propostas.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

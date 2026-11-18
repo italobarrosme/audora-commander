@@ -3,10 +3,10 @@ id: memoria-permissionada
 estado: delivered
 origem: humano
 depende-de: [memoria-transacional]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/memory-store, hooks/cleanup, hooks/cleanup-managed, hooks/doctor, agents/revisor.md, templates/memory-policy.json, skills/cleanup/SKILL.md, skills/memory/references/permissoes.md, skills/validate/references/revisao-adversarial.md, tests/test-memory-policy.sh, tests/test-memory-boundary.sh, tests/test-cleanup-concurrency.sh, tests/test-agentes-dedicados.sh, README.md, README.pt-BR.md]
 keywords: [policy, permissoes, memoria, aprovacao, escopo, cleanup]
 resumo: Aplicar permissões cooperativas e aprovação vinculada à revisão e ao conteúdo sem inventar identidade ou isolamento.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # memoria-permissionada
@@ -69,3 +69,9 @@ mutante no workspace. Flags e arquivo externo não autenticam pessoa humana.
 relatório: local: docs/audora/e2e/e2e-memoria-permissionada.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

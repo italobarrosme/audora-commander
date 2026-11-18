@@ -3,7 +3,7 @@ id: revisao-conversa-local
 estado: delivered
 origem: humano
 depende-de: [piloto-codex-real]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/session-review, hooks/doctor, templates/session-review-preview-schema.json, templates/session-review-selection-schema.json, skills/memory/SKILL.md, skills/memory/references/session-review.md, skills/memory/references/dreaming.md, tests/test-session-review-edges.sh, tests/test-session-review.sh, tests/test-memory-operations.sh, tests/test-carga.sh, README.md, README.pt-BR.md]
 keywords: [revisao, conversa, trechos, previa, evidencia]
 resumo: Preparar evidência textual local de uma conversa para revisão humana sem inferência ou publicação.
 atualizado-em: 2026-11-18
@@ -61,3 +61,9 @@ Entrega local finalizada pela diretriz humana; sync pós-commit pendente.
 READMEs e guia de uso atualizados; checks documentais154/0,32/0,210/0 e16/0.
 Guia: local: docs/audora/e2e/entrega-local-contexto-memoria.md.
 Sem commit, instalação, inferência ou ativação E9.
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

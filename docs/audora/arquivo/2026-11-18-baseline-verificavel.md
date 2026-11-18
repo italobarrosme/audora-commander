@@ -3,10 +3,10 @@ id: baseline-verificavel
 estado: delivered
 origem: humano
 depende-de: []
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, tests/run.cmd, tests/lib.sh, tests/evals-lib.sh, tests/evals.sh, tests/evals/README.md, tests/evals/_dream/README.md, tests/test-assertions.sh, tests/test-evals-graders.sh, tests/test-evals-isolation.sh, tests/test-suite-platform.sh, tests/test-prd-foto.sh, tests/test-memoria-integra.sh, README.md, README.pt-BR.md]
 keywords: [baseline, testes, windows, bash, isolamento, assercoes]
 resumo: Estabelecer execução reproduzível da suíte e isolamento verificável antes da evolução da memória.
-atualizado-em: 2026-11-16
+atualizado-em: 2026-11-18
 ---
 
 # baseline-verificavel
@@ -59,3 +59,9 @@ relatório: local: docs/audora/e2e/e2e-baseline-verificavel.md
 Validação CLI real do launcher; fluxo de modelo real não executado, fora de E0.
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

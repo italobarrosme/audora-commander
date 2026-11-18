@@ -3,7 +3,7 @@ id: dreaming-codex
 estado: delivered
 origem: humano
 depende-de: [piloto-dreaming, dreaming-avaliado]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream, hooks/dream-codex, hooks/dream-codex-profile.pl, hooks/dream-codex.mjs, hooks/dream-publication-lib.pl, templates/dream-evaluation-codex-schema.json, templates/dream-pilot-codex-schema.json, templates/dream-run-codex-schema.json, templates/dream-codex-profile.json, tests/codex-capability-probe.sh, tests/dream-codex-publication-guards.sh, tests/dream-evals-codex.sh, tests/dream-evals-lib.sh, tests/dream-evals.sh, tests/test-dream-codex-e7-edges.sh, tests/test-dream-codex-executor.sh, tests/test-dream-codex-publication.sh, tests/test-dream-codex.sh, tests/test-dream-executor-deadline.sh, tests/test-memory-operations.sh, skills/memory/references/dreaming.md, README.md, README.pt-BR.md]
 keywords: [codex, dreaming, executor, protocolo, isolamento]
 resumo: Adaptar Dreaming ao Codex com protocolo próprio e preservação do fluxo Claude.
 atualizado-em: 2026-11-18
@@ -58,3 +58,9 @@ Roteiro: local: docs/audora/e2e/e2e-dreaming-codex.md.
 Log: local: docs/audora/depuracao/codex-gate-final.log.
 Resultado humano aprovado em 2026-11-18; sync pós-commit pendente.
 Aceite local sem commit, instalação, piloto real ou ativação operacional.
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

@@ -19,11 +19,11 @@ Categoria HIGH: as entregas alteram dados persistidos e permissões.
 Após o planejamento, o humano autorizou seguir implementando. E0–E8
 estão aprovadas, assim como a preparação do piloto. O teste real continua pendente.
 Adaptação Dreaming ao Codex escolhido pelo humano implementada e aprovada
-em 2026-11-18, com ressalva: local: docs/audora/memory/dreaming-codex.md.
+em 2026-11-18, com ressalva: docs/audora/arquivo/2026-11-18-dreaming-codex.md.
 Preparo com somente a conversa selecionada demonstrou0eventos elegíveis;
 revisão semântica de sessão única exige fluxo próprio. E9 não foi iniciado.
 Revisão local por trechos implementada: gate55arquivos/4359PASS/0FAIL;
-entrega local finalizada: local: docs/audora/memory/revisao-conversa-local.md.
+entrega local finalizada: docs/audora/arquivo/2026-11-18-revisao-conversa-local.md.
 As próximas entregas mantêm seus scopes,
 planos e portões independentes, sem migração ou instalação pessoal implícita.
 

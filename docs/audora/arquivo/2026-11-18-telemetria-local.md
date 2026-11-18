@@ -3,10 +3,10 @@ id: telemetria-local
 estado: delivered
 origem: humano
 depende-de: [distribuicao-verificavel]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, .gitignore, hooks/trace-normalize, templates/trace-event-schema.json, templates/trace-manifest-schema.json, templates/trace-policy.json, tests/test-trace-normalize.sh, tests/test-memory-operations.sh, README.md, README.pt-BR.md]
 keywords: [telemetria, traces, replay, privacidade, corpus, dreaming]
 resumo: Normalizar logs selecionados em corpus local de metadados sanitizados por projeto.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # telemetria-local
@@ -61,3 +61,9 @@ publicação de memória e agendamento. Corpus não é memória canônica.
 relatório: local: docs/audora/e2e/e2e-telemetria-local.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

@@ -3,10 +3,10 @@ id: consulta-contexto
 estado: delivered
 origem: humano
 depende-de: [baseline-verificavel]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/memory-query, skills/memory/SKILL.md, skills/memory/references/consultar.md, templates/aprendizados-template.md, templates/decisoes-vivas-template.md, tests/test-memory-query.sh, tests/test-leitura-por-secao.sh, README.md, README.pt-BR.md]
 keywords: [consulta, contexto, memoria, progressive-disclosure, stale, literal]
 resumo: Consultar memória v1 com termos literais, limites explícitos e recorte ativo, sem migrar os arquivos.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # consulta-contexto
@@ -59,3 +59,9 @@ qualidade/custo de modelo sem medição. Curadoria LLM fica para E7/E8.
 relatório: local: docs/audora/e2e/e2e-consulta-contexto.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

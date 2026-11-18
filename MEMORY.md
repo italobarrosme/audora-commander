@@ -105,22 +105,22 @@ Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta sele
 - review-avulsa | planned | Review avulsa | Skill de review chamável fora do fluxo (pedir e receber review), que usa o revisor e lê os critérios do nó quando há MEMORY. | review, code-review, revisor, avulsa, criterios, disciplina | skills/, agents/revisor.md
 
 - evolucao-contexto-memoria | planned | Contexto, memória e Dreaming | Evoluir contexto, distribuição e memória até Dreaming avaliado, por entregas independentes. | contexto, memoria, dreaming, concorrencia, distribuicao, auditoria | hooks/, skills/memory/, templates/, tests/
-- baseline-verificavel | delivered | Baseline verificável | Estabelecer execução reproduzível da suíte e isolamento verificável antes da evolução da memória. | baseline, testes, windows, bash, isolamento, assercoes | tests/run.sh, tests/lib.sh, tests/evals.sh, tests/evals-lib.sh
-- distribuicao-verificavel | delivered | Distribuição verificável | Verificar conteúdo distribuído, capacidades declaradas e resultado dos instaladores sem alterar configurações pessoais. | doctor, distribuicao, manifest, integridade, instalacao, capabilities | hooks/doctor, install.sh, install.cmd, hooks/session-start, templates/, tests/
-- consulta-contexto | delivered | Consulta de contexto | Consultar memória v1 com termos literais, limites explícitos e recorte ativo, sem migrar os arquivos. | consulta, contexto, memoria, progressive-disclosure, stale, literal | hooks/memory-query, skills/memory/, templates/, tests/
+- baseline-verificavel | delivered | Baseline verificável → docs/audora/arquivo/2026-11-18-baseline-verificavel.md
+- distribuicao-verificavel | delivered | Distribuição verificável → docs/audora/arquivo/2026-11-18-distribuicao-verificavel.md
+- consulta-contexto | delivered | Consulta de contexto → docs/audora/arquivo/2026-11-18-consulta-contexto.md
 
-- memoria-proveniente | delivered | Memória proveniente | Registrar observações verificáveis de alterações da memória sem inventar autoria nem publicar conteúdo sensível. | provenance, memoria, hashes, autoria, drift, auditoria | hooks/memory-provenance, templates/memory-event-schema.json, skills/memory/references/proveniencia.md
-- telemetria-local | delivered | Telemetria local | Normalizar logs selecionados em corpus local de metadados sanitizados por projeto. | telemetria, traces, replay, privacidade, corpus, dreaming | hooks/trace-normalize, templates/trace-policy.json, tests/test-trace-normalize.sh
+- memoria-proveniente | delivered | Memória proveniente → docs/audora/arquivo/2026-11-18-memoria-proveniente.md
+- telemetria-local | delivered | Telemetria local → docs/audora/arquivo/2026-11-18-telemetria-local.md
 
-- memoria-transacional | delivered | Memória transacional | Persistir memória por gateway cooperativo com conflito de revisão e recuperação baseada em bytes duráveis. | transacao, memoria, lock, cas, recovery, rollback | hooks/memory-store, templates/memory-transaction-schema.json, tests/test-memory-concurrency.sh
-- dreaming-propostas | delivered | Dreaming de propostas | Gerar propostas revisáveis com evidências de corpus selecionado sem publicar memória. | dreaming, propostas, corpus, curadoria, evidencias, orçamento | hooks/dream, agents/curador.md, templates/dream-policy.json, tests/test-dream-orchestrator.sh
+- memoria-transacional | delivered | Memória transacional → docs/audora/arquivo/2026-11-18-memoria-transacional.md
+- dreaming-propostas | delivered | Dreaming de propostas → docs/audora/arquivo/2026-11-18-dreaming-propostas.md
 
-- memoria-permissionada | delivered | Memória com permissões | Aplicar permissões cooperativas e aprovação vinculada à revisão e ao conteúdo sem inventar identidade ou isolamento. | policy, permissoes, memoria, aprovacao, escopo, cleanup | hooks/memory-store, hooks/cleanup-managed, templates/memory-policy.json, agents/revisor.md
-- dreaming-avaliado | delivered | Dreaming avaliado | Comparar decisões de memória antes e depois de uma proposta sem publicar automaticamente. | dreaming, evals, holdout, qualificacao, publicacao | tests/dream-evals.sh, hooks/memory-store, templates/dream-evaluation-profile.json
-- piloto-dreaming | delivered | Preparação do piloto | Preparar um piloto manual revisável sem executar modelos ou ativar operação contínua. | dreaming, piloto, preparo, custo, inspecao | hooks/dream, templates/dream-pilot-plan-schema.json, tests/test-dream-pilot.sh
-- dreaming-codex | delivered | Dreaming com Codex | Adaptar Dreaming ao Codex com protocolo próprio e preservação do fluxo Claude. | codex, dreaming, executor, protocolo, isolamento | hooks/dream, hooks/dream-codex, hooks/dream-codex.mjs, tests/dream-evals-codex.sh
-- piloto-codex-real | delivered | Preparo do piloto Codex | Preparar o piloto Codex com somente a conversa selecionada e demonstrar sua cobertura real. | piloto, codex, conversa, cobertura, selecao | hooks/trace-normalize, hooks/dream, docs/audora/memory/piloto-codex-real.md
-- revisao-conversa-local | delivered | Revisão local de conversa | Preparar evidência textual local de uma conversa para revisão humana sem inferência ou publicação. | revisao, conversa, trechos, previa, evidencia | hooks/session-review, templates/session-review-selection-schema.json, tests/test-session-review.sh
+- memoria-permissionada | delivered | Memória com permissões → docs/audora/arquivo/2026-11-18-memoria-permissionada.md
+- dreaming-avaliado | delivered | Dreaming avaliado → docs/audora/arquivo/2026-11-18-dreaming-avaliado.md
+- piloto-dreaming | delivered | Preparação do piloto → docs/audora/arquivo/2026-11-18-piloto-dreaming.md
+- dreaming-codex | delivered | Dreaming com Codex → docs/audora/arquivo/2026-11-18-dreaming-codex.md
+- piloto-codex-real | delivered | Preparo do piloto Codex → docs/audora/arquivo/2026-11-18-piloto-codex-real.md
+- revisao-conversa-local | delivered | Revisão local de conversa → docs/audora/arquivo/2026-11-18-revisao-conversa-local.md
 
 <!-- Regras de manutenção: ver templates/MEMORY-template.md (skill memory).
      Nós entregues até 2026-08-24 vivem no legado

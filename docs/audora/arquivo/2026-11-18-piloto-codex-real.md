@@ -3,7 +3,7 @@ id: piloto-codex-real
 estado: delivered
 origem: humano
 depende-de: [dreaming-codex, piloto-dreaming]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md]
 keywords: [piloto, codex, conversa, cobertura, selecao]
 resumo: Preparar o piloto Codex com somente a conversa selecionada e demonstrar sua cobertura real.
 atualizado-em: 2026-11-18
@@ -55,3 +55,9 @@ Preparo local finalizado; piloto de modelo não executado. Sync pós-commit pend
 A revisão semântica local foi aprovada e implementada no nó revisao-conversa-local,
 com gate55arquivos/4359PASS/0FAIL, sem flexibilizar E6/E7 ou afirmar recorrência.
 Entrega finalizada pela diretriz humana; operação com modelo continua pendente.
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.

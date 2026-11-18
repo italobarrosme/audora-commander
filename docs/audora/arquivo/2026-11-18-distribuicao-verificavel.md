@@ -3,10 +3,10 @@ id: distribuicao-verificavel
 estado: delivered
 origem: humano
 depende-de: [baseline-verificavel]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/doctor, hooks/session-start, install.cmd, install.sh, templates/distribution-manifest.json, templates/harness-capabilities.json, tests/test-installation-integrity.sh, tests/test-installer.sh, tests/test-managed-integration.sh, tests/test-session-start.sh, README.md, README.pt-BR.md]
 keywords: [doctor, distribuicao, manifest, integridade, instalacao, capabilities]
 resumo: Verificar conteúdo distribuído, capacidades declaradas e resultado dos instaladores sem alterar configurações pessoais.
-atualizado-em: 2026-11-17
+atualizado-em: 2026-11-18
 ---
 
 # distribuicao-verificavel
@@ -57,3 +57,9 @@ de release, sandbox obrigatório, migração v1 e bump de versão para ocultar d
 relatório: local: docs/audora/e2e/e2e-distribuicao-verificavel.md
 
 ## feedback-reprovacao
+
+## fechamento
+
+2026-11-18: implementação consolidada no commit 57f60c6, por pedido explícito de commit.
+Arquivos filtrados pelo escopo do lote; arquivos compartilhados não indicam autoria exclusiva.
+Critérios e ressalvas preservados; sync de memória e foto do projeto neste fechamento.
