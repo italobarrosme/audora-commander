@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Consulta legada somente leitura; modo gerenciado recupera pelo gateway.
+set -uo pipefail
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MMIME::Base64 -MDigest::SHA -MEncode -MCwd -MFcntl -MErrno -e 1 >/dev/null 2>&1; then
+  printf '{"schema_version":1,"error":"runtime_unavailable"}\n'
+  exit 3
+fi
+AUDORA_QUERY_STORE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/memory-store"
+export AUDORA_QUERY_STORE
+exec perl -MJSON::PP -MMIME::Base64=decode_base64,encode_base64 -MDigest::SHA=sha256_hex -MEncode=decode,encode,FB_CROAK,LEAVE_SRC -MCwd=abs_path -MFcntl=:mode -MErrno=ENOENT,ENOTDIR - "$@" <<'PERL'
+use strict;
+use warnings;
+binmode STDOUT;
+my $json = JSON::PP->new->canonical->utf8;
+sub fail { my ($exit, $error) = @_; print $json->encode({schema_version => 1, error => $error}), "\n"; exit $exit; }
+sub valid_id { defined $_[0] && $_[0] =~ /\A[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,127}\z/u }
+my $command = shift @ARGV // '';
+$command =~ /\A(?:search|index)\z/ or fail(2, 'usage');
+my ($root_arg, $source, $phase, $id, $limit) = ('.', 'learnings', '', '', 20);
+my $provided_id = 0;
+my @terms;
+while (@ARGV) {
+  my $option = shift @ARGV;
+  $option =~ /\A--(?:root|source|phase|id|term|limit)\z/ && @ARGV or fail(2, 'usage');
+  my $value = shift @ARGV;
+  if ($option eq '--root') { $root_arg = $value; }
+  elsif ($option eq '--source') { $source = $value; }
+  elsif ($option eq '--limit') { $value =~ /\A[1-9][0-9]*\z/ && $value <= 200 or fail(2, 'invalid_limit'); $limit = 0 + $value; }
+  elsif ($option eq '--id') { $provided_id = 1; $id = eval { decode('UTF-8', $value, FB_CROAK | LEAVE_SRC) }; defined $id or fail(2, 'invalid_id'); }
+  else {
+    my $text = eval { decode('UTF-8', $value, FB_CROAK | LEAVE_SRC) };
+    defined $text && length($text) or fail(2, 'invalid_query');
+    if ($option eq '--phase') { $phase = $text; } else { push @terms, $text; }
+  }
+}
+$source =~ /\A(?:learnings|decisions)\z/ or fail(2, 'invalid_source');
+$command ne 'index' || (!length($phase) && $source eq 'learnings' && !($provided_id && @terms)) or fail(2, 'usage');
+$command ne 'search' || !$provided_id or fail(2, 'usage');
+$source ne 'decisions' || !length($phase) or fail(2, 'usage');
+!$provided_id || valid_id($id) or fail(2, 'invalid_id');
+my $root = abs_path($root_arg);
+defined $root && -d $root or fail(3, 'invalid_root');
+my $windows = $^O =~ /\A(?:MSWin32|msys|cygwin)\z/i;
+my $bytes_read = 0;
+sub inside {
+  my ($path) = @_;
+  my ($base, $candidate) = ($root, $path);
+  ($base, $candidate) = (lc($base), lc($candidate)) if $windows;
+  return $candidate eq $base || index($candidate, $base eq '/' ? '/' : "$base/") == 0;
+}
+sub safe_file {
+  my ($relative, $optional) = @_;
+  my $path = $root;
+  for my $part (split m{/}, $relative) {
+    $path .= "/$part";
+    my @stat = lstat $path;
+    if (!@stat) {
+      return undef if $optional && $! == ENOENT;
+      fail(3, 'source_unavailable');
+    }
+    my $real = abs_path($path);
+    defined $real && inside($real) or fail(3, 'unsafe_path');
+  }
+  -f $path or fail(3, 'source_not_file');
+  return $path;
+}
+my $managed = defined safe_file('docs/audora/provenance/transactions/store.json', 1);
+my $managed_revision;
+my %managed_cache;
+sub managed_source {
+  my ($relative,$optional)=@_;
+  return $managed_cache{$relative} if exists $managed_cache{$relative};
+  my $store=$ENV{AUDORA_QUERY_STORE};
+  defined($store) && -f $store or fail(3,'managed_runtime_unavailable');
+  my @args=('bash',$store,'read','--root',$root,'--target',$relative);
+  push @args,('--expected',$managed_revision) if defined $managed_revision;
+  open my $pipe,'-|',@args or fail(3,'managed_runtime_unavailable'); binmode $pipe;
+  my $out='';
+  while(1) {my $n=read($pipe,my $chunk,65536);defined($n) or fail(3,'managed_read_failed');last unless $n;$out.=$chunk;length($out)<=100663296 or fail(3,'managed_response_too_large')}
+  my $ok=close $pipe; my $code=$? >> 8;
+  $ok or fail($code>=1 && $code<=3?$code:3,'managed_read_failed');
+  my $d=eval {$json->decode($out)};
+  ref($d) eq 'HASH' && $json->encode($d->{schema_version}) eq '1'
+    && ($d->{mode}//'') eq 'managed-cooperative' && !ref($d->{revision})
+    && ($d->{revision}//'') =~ /\A[0-9a-f]{64}\z/
+    && ref($d->{files}) eq 'ARRAY' && @{$d->{files}}==1 or fail(3,'invalid_managed_response');
+  !defined($managed_revision) || $managed_revision eq $d->{revision} or fail(1,'managed_revision_changed');
+  $managed_revision=$d->{revision};
+  my $entry=$d->{files}[0];
+  my $wanted=eval {decode('UTF-8',$relative,FB_CROAK|LEAVE_SRC)};
+  ref($entry) eq 'HASH' && defined($wanted) && ($entry->{path}//'') eq $wanted or fail(3,'invalid_managed_response');
+  if(!defined($entry->{sha256}) && !defined($entry->{content_base64})) {if($optional){$managed_cache{$relative}=undef;return undef}fail(3,'source_unavailable')}
+  my $b64=$entry->{content_base64};
+  defined($b64) && !ref($b64) && $b64 =~ /\A[A-Za-z0-9+\/=]*\z/ && !ref($entry->{sha256})
+    && ($entry->{sha256}//'') =~ /\A[0-9a-f]{64}\z/ or fail(3,'invalid_managed_response');
+  my $bytes=decode_base64($b64);
+  encode_base64($bytes,'') eq $b64 && sha256_hex($bytes) eq $entry->{sha256} or fail(3,'invalid_managed_response');
+  $managed_cache{$relative}=$bytes;
+  return $bytes;
+}
+managed_source('MEMORY.md',0) if $managed;
+sub read_source {
+  my ($relative, $optional, $frontmatter) = @_;
+  my ($fh,$managed_bytes);
+  if($managed) {
+    $managed_bytes=managed_source($relative,$optional);
+    return undef unless defined $managed_bytes;
+    open $fh,'<:raw',\$managed_bytes or fail(3,'managed_read_failed');
+  } else {
+    my $path = safe_file($relative, $optional);
+    return undef unless defined $path;
+    open $fh, '<:raw', $path or fail(3, 'source_unavailable');
+  }
+  my $raw = '';
+  if ($frontmatter) {
+    my $separators = 0;
+    while (my $line = <$fh>) {
+      $bytes_read += length($line); $raw .= $line;
+      length($raw) <= 65536 or fail(3, 'frontmatter_too_large');
+      my $plain = $line; $plain =~ s/\r?\n\z//;
+      if ($plain eq '---') { last if ++$separators == 2; }
+      elsif ($separators == 0) { fail(2, 'invalid_frontmatter'); }
+    }
+    $separators == 2 or fail(2, 'invalid_frontmatter');
+  } else {
+    local $/; $raw = <$fh> // ''; $bytes_read += length($raw);
+  }
+  close $fh or fail(3, 'source_unavailable');
+  my $text = eval { decode('UTF-8', $raw, FB_CROAK | LEAVE_SRC) };
+  defined $text or fail(3, 'invalid_utf8');
+  $text =~ s/\r\n/\n/g;
+  return $text;
+}
+my (@hits, @missing);
+sub add_records {
+  my ($relative, $text, $legacy_only) = @_;
+  return unless defined $text;
+  my ($section, $line_no) = ('', 0);
+  for my $line (split /\n/, $text, -1) {
+    ++$line_no;
+    $section = $line if $line =~ /^## /;
+    next if $legacy_only && $section !~ /^## Aprendizados(?: |\z)/;
+    next unless $line =~ /^- [0-9]{4}-[0-9]{2}-[0-9]{2} \| ([^|]+) \| /;
+    my $record_phase = $1; $record_phase =~ s/\s+\z//;
+    next if index(lc($line), '[invalidado-em:') >= 0;
+    my $match = length($phase) && lc($record_phase) eq lc($phase);
+    $match ||= grep { index(lc($line), lc($_)) >= 0 } @terms;
+    push @hits, {path => $relative, line => $line_no, text => $line} if $match;
+  }
+}
+if ($command eq 'search') {
+  if (@terms || length($phase)) {
+    if ($source eq 'learnings') {
+      add_records('docs/audora/aprendizados.md', read_source('docs/audora/aprendizados.md', 1, 0), 0);
+      add_records('MEMORY.md', read_source('MEMORY.md', 1, 0), 1);
+    } else { add_records('docs/audora/decisoes-vivas.md', read_source('docs/audora/decisoes-vivas.md', 1, 0), 0); }
+  }
+} else {
+  my $master = read_source('MEMORY.md', 0, 0);
+  $master =~ /\Amemory-schema: 1(?:\n|\z)/ or fail(2, 'invalid_memory_schema');
+  my (%nodes, @order); my ($section, $line_no, $found_index) = ('', 0, 0);
+  for my $line (split /\n/, $master, -1) {
+    ++$line_no; $section = $line if $line =~ /^## /;
+    $found_index = 1 if $section =~ /^## \x{00cd}ndice de n\x{00f3}s(?: |\z)/;
+    next unless $section =~ /^## \x{00cd}ndice de n\x{00f3}s(?: |\z)/ && $line =~ /^- /;
+    $line =~ /^- ([^ |]+)\s*\|\s*([^ |]+)\s*\|/ or fail(2, 'invalid_index');
+    my ($node_id, $state) = ($1, $2);
+    valid_id($node_id)
+      && $state =~ /\A(?:planned|in-progress|blocked|hotfix-pending-record|delivered|discarded)\z/
+      && !exists $nodes{$node_id} or fail(2, 'invalid_index');
+    $nodes{$node_id} = {path => 'MEMORY.md', line => $line_no, text => $line, id => $node_id, state => $state};
+    push @order, $node_id;
+  }
+  $found_index or fail(2, 'invalid_index');
+  if (length($id)) {
+    if (exists $nodes{$id}) {
+      push @hits, $nodes{$id};
+      if ($nodes{$id}{state} ne 'delivered' && $nodes{$id}{state} ne 'discarded') {
+        my $relative = "docs/audora/memory/" . encode('UTF-8', $id) . '.md';
+        my $optional = $nodes{$id}{state} =~ /\A(?:planned|hotfix-pending-record)\z/;
+        my $fm = read_source($relative, $optional, 1);
+        if (defined $fm && $fm =~ /^depende-de:\s*\[([^\]\n]*)\]\s*$/m) {
+          my %seen; my @deps = split /,/, $1;
+          for my $dep (@deps) {
+            $dep =~ s/^\s+|\s+$//g; next unless length($dep);
+            $dep =~ s/^['"]|['"]$//g;
+            valid_id($dep) or fail(2, 'invalid_dependency');
+            next if $dep eq $id || $seen{$dep}++;
+            if (exists $nodes{$dep}) { push @hits, $nodes{$dep}; } else { push @missing, $dep; }
+          }
+        }
+      }
+    }
+  } else {
+    for my $node_id (@order) {
+      my $node = $nodes{$node_id};
+      next if $node->{state} =~ /\A(?:delivered|discarded)\z/;
+      next if @terms && !(grep { index(lc($node->{text}), lc($_)) >= 0 } @terms);
+      push @hits, $node;
+    }
+  }
+}
+my $matched = scalar @hits;
+my $response = {schema_version => 1, results => [], matched => $matched, returned => 0,
+  limit => $limit, truncated => JSON::PP::false, bytes_read => $bytes_read,
+  missing_dependencies => [], missing_dependencies_count => scalar @missing,
+  missing_dependencies_truncated => JSON::PP::false};
+if($managed) {$response->{managed_revision}=$managed_revision;$response->{integrity_scope}='managed-canonical-tree'}
+for my $hit (@hits) {
+  if ($response->{returned} >= $limit) { $response->{truncated} = JSON::PP::true; last; }
+  my %result = %$hit;
+  $result{text_truncated} = length($result{text}) > 2048 ? JSON::PP::true : JSON::PP::false;
+  $result{text} = substr($result{text}, 0, 2048) if $result{text_truncated};
+  $response->{truncated} = JSON::PP::true if $result{text_truncated};
+  push @{$response->{results}}, \%result; ++$response->{returned};
+  if (length($json->encode($response)) + 1 > 65536) {
+    pop @{$response->{results}}; --$response->{returned};
+    $response->{truncated} = JSON::PP::true; last;
+  }
+}
+# Hits têm prioridade. Metadados usam apenas o orçamento restante, sem cortar IDs.
+for my $dependency (@missing) {
+  push @{$response->{missing_dependencies}}, $dependency;
+  if (length($json->encode($response)) + 1 > 65536) {
+    pop @{$response->{missing_dependencies}};
+    $response->{missing_dependencies_truncated} = JSON::PP::true;
+    $response->{truncated} = JSON::PP::true;
+    last;
+  }
+}
+my $encoded = $json->encode($response);
+length($encoded) + 1 <= 65536 or fail(3, 'response_too_large');
+print $encoded, "\n";
+PERL

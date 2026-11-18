@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Ingestão explícita de JSONL; somente metadados sanitizados, sem modelo ou rede.
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MDigest::SHA -MEncode -MCwd -MFile::Spec -MFcntl -e 1 >/dev/null 2>&1; then
+  printf '{"schema_version":1,"error":"runtime_unavailable"}\n'; exit 3
+fi
+exec perl -MJSON::PP -MDigest::SHA=sha256_hex -MEncode=decode,FB_CROAK,LEAVE_SRC -MCwd=abs_path -MFile::Spec -MFile::Basename=dirname -MFcntl=:DEFAULT - "$@" <<'PERL'
+use strict;
+use warnings;
+binmode STDOUT;
+my $j=JSON::PP->new->utf8->canonical;
+sub emit { print $j->encode($_[0]),"\n"; exit $_[1] }
+sub fail { emit({schema_version=>1,error=>$_[1]},$_[0]) }
+sub hash { sha256_hex($j->encode($_[0])) }
+sub string { defined($_[0]) && !ref($_[0]) && $j->encode($_[0]) =~ /^"/ && length($_[0])<=1024 && length($_[0]) }
+sub object { ref($_[0]) eq 'HASH' }
+sub ident { string($_[0]) ? hash($_[0]) : 'unknown' }
+my $command=shift @ARGV // '';
+my($root_arg,$project,$harness,$output,$allow)=('','','','',0);
+my @inputs;
+while(@ARGV){
+  my $o=shift @ARGV;
+  if($o eq '--allow-external'){ $allow++==0 or fail(2,'usage'); next }
+  @ARGV or fail(2,'usage'); my $v=shift @ARGV;
+  if($o eq '--input'){ push @inputs,$v }
+  elsif($o eq '--root' && !length($root_arg)){ $root_arg=$v }
+  elsif($o eq '--project-id' && !length($project)){ $project=$v }
+  elsif($o eq '--harness' && !length($harness)){ $harness=$v }
+  elsif($o eq '--output' && !length($output)){ $output=$v }
+  else { fail(2,'usage') }
+}
+$command eq 'normalize' && length($root_arg) && $project =~ /\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\z/ && $harness =~ /\A(?:claude|codex)\z/ && length($output) && @inputs && @inputs<=32 or fail(2,'usage');
+my $root=abs_path($root_arg); defined($root) && -d $root or fail(3,'invalid_root');
+my $windows=$^O =~ /^(?:MSWin32|msys|cygwin)$/i;
+sub slash {
+  my($p)=@_; $p=~s{\\}{/}g; $p=~s{/+\z}{} if length($p)>1;
+  if($windows){$p=~s{^/([a-zA-Z])/}{$1:/};$p=lc($p)}
+  return $p;
+}
+my $base=slash($root);
+sub inside { my $p=slash($_[0]); $p eq $base || index($p,"$base/")==0 }
+sub absolute {
+  my($p)=@_; $p=~s{\\}{/}g;
+  $p !~ /[\x00-\x1f\x7f]/ && $p !~ m{(?:^|/)\.\.(?:/|$)} or fail(3,'unsafe_path');
+  $p=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e if $windows;
+  # /tmp é um mount do Git Bash, não um alias criado pelo projeto.
+  if($windows && $p =~ m{^/tmp(?:/|$)}){my $tmp=abs_path('/tmp');defined($tmp) or fail(3,'unsafe_path');$p=~s{^/tmp}{$tmp}}
+  my $native_temp=$windows?eval {Cygwin::posix_to_win_path('/tmp',1)}:undef;
+  if(defined($native_temp)){
+    my $temp_alias=$native_temp;$temp_alias=~s{\\}{/}g;$temp_alias=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e;
+    my $physical=abs_path($temp_alias);my $mount=abs_path('/tmp');
+    if(defined($physical) && defined($mount) && slash($physical) eq slash($mount) && (slash($p) eq slash($temp_alias) || index(slash($p),slash($temp_alias).'/')==0)){$p=$physical.substr($p,length($temp_alias))}
+  }
+  my $given=File::Spec->canonpath($root_arg);$given=~s{\\}{/}g;
+  $given=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e if $windows;
+  $p=$root.substr($p,length($given)) if index($p,"$given/")==0;
+  return File::Spec->canonpath(File::Spec->file_name_is_absolute($p)?$p:"$root/$p");
+}
+# Refusar alias em cada componente, inclusive junctions que lstat não marca -l.
+sub checked {
+  my($p,$missing)=@_; my $current=$p; my @chain;
+  while(length($current)){ unshift @chain,$current; my $parent=dirname($current); last if $parent eq $current; $current=$parent }
+  for my $part(@chain){
+    if(!-e $part){ return undef if $missing; fail(3,'source_unavailable') }
+    -l $part and fail(3,'unsafe_path');
+    my $actual=abs_path($part); defined($actual) && slash($actual) eq slash($part) or fail(3,'unsafe_path');
+  }
+  return $p;
+}
+my $out=absolute($output);
+inside($out) && index(slash($out),"$base/.audora/traces/")==0 && $out =~ /\.json\z/ or fail(3,'unsafe_output');
+for my $p($out,dirname($out),dirname(dirname($out))){
+  if(-e $p){ checked($p,0); -d $p || $p eq $out && -f $p or fail(3,'unsafe_output') }
+}
+my(@sources,@events,@usage,@anomalies,@gaps);
+my(%calls,%usage_by_id,%roots,%seen_source,%root_conflicts,%seen_gap);
+my $project_hash=hash($project);
+my($total_lines,$deferred,$unknown_lines)=(0,0,0);
+sub gap { my($code,$source,$line)=@_; return if $seen_gap{"$code\0$source\0$line"}++; push @gaps,{code=>$code,source_id=>$source,line=>$line}; @gaps<=10000 or fail(2,'too_many_gaps') }
+sub anomaly { my($code,$id,$e)=@_; push @anomalies,{code=>$code,event_id=>$id,%$e}; @anomalies<=10000 or fail(2,'too_many_anomalies') }
+sub evidence { +{source_id=>$_[0],line=>$_[1]} }
+sub add_evidence { my($e,$where)=@_; return if grep { $_->{source_id} eq $where->{source_id} && $_->{line}==$where->{line} } @{$e->{evidence}}; push @{$e->{evidence}},$where; @{$e->{evidence}}<=10000 or fail(2,'too_many_evidence') }
+sub tool_kind {
+  my($name)=@_; return 'other' unless string($name);
+  return 'execute' if $name =~ /\A(?:Bash|exec_command|shell|shell_command)\z/;
+  return 'read' if $name =~ /\A(?:Read|read_file|view_image)\z/;
+  return 'write' if $name =~ /\A(?:Write|Edit|MultiEdit|apply_patch)\z/;
+  return 'search' if $name =~ /\A(?:Grep|Glob|search|file_search)\z/;
+  return 'delegate' if $name =~ /\A(?:Agent|Task|spawn_agent)\z/;
+  return 'other';
+}
+sub call_key {
+  my($ctx,$raw_id,$where)=@_;
+  my $id=ident($raw_id);
+  my @key=($project_hash,$harness,$ctx->{session},$id);
+  push @key,$where->{source_id},$where->{line} if $id eq 'unknown' || $ctx->{session} eq 'unknown';
+  return(hash(\@key),$id);
+}
+sub merge_root {
+  my($old,$root,$where)=@_;my $id=$old->{id};
+  return if $root eq 'unknown' || $root_conflicts{$id};
+  if($old->{root_session_id} ne 'unknown' && $old->{root_session_id} ne $root){
+    anomaly('root_session_conflict',$id,$where);$old->{root_session_id}='unknown';$root_conflicts{$id}=1;
+  } elsif($old->{root_session_id} eq 'unknown'){$old->{root_session_id}=$root}
+}
+sub add_call {
+  my($ctx,$raw_id,$name,$payload,$where)=@_;
+  my($id,$call_id)=call_key($ctx,$raw_id,$where);
+  my $digest=hash($payload);
+  if(my $old=$calls{$id}){
+    anomaly('payload_conflict',$id,$where) if $old->{payload_sha256} ne $digest;
+    merge_root($old,$ctx->{root},$where);
+    add_evidence($old,$where); return;
+  }
+  gap('missing_session',$where->{source_id},$where->{line}) if $ctx->{session} eq 'unknown';
+  gap('missing_call_id',$where->{source_id},$where->{line}) if $call_id eq 'unknown';
+  gap('missing_root_session',$where->{source_id},$where->{line}) if $ctx->{root} eq 'unknown';
+  my $event={id=>$id,project_id=>$project_hash,harness=>$harness,session_id=>$ctx->{session},root_session_id=>$ctx->{root},tool_call_id=>$call_id,tool_kind=>tool_kind($name),payload_sha256=>$digest,result_sha256=>'unknown',status=>'unknown',evidence=>[$where]};
+  $calls{$id}=$event; push @events,$event;
+  $roots{$ctx->{root}}=1 if $ctx->{root} ne 'unknown';
+}
+my @pending;
+sub add_result {
+  my($ctx,$raw_id,$payload,$status,$where)=@_;
+  my($id)=call_key($ctx,$raw_id,$where);
+  push @pending,[$id,hash($payload),$status,$where,$ctx->{root}];
+}
+my @token_fields=qw(input_tokens output_tokens cache_read_tokens cache_write_tokens total_tokens);
+sub add_usage {
+  my($ctx,$scope,$values,$raw_id,$where)=@_;
+  object($values) or fail(2,'invalid_usage');
+  gap('missing_session',$where->{source_id},$where->{line}) if $ctx->{session} eq 'unknown';
+  gap('missing_root_session',$where->{source_id},$where->{line}) if $ctx->{root} eq 'unknown';
+  my %tokens;
+  for my $k(@token_fields){
+    my $v=$values->{$k};
+    if(defined($v)){ !ref($v) && $j->encode($v)=~/\A(?:0|[1-9][0-9]*)\z/ && $v<=9007199254740991 or fail(2,'invalid_usage'); $tokens{$k}=0+$v }
+    else { $tokens{$k}='unknown' }
+  }
+  my @key=($project_hash,$harness,$ctx->{session},$scope,ident($raw_id));
+  if(!string($raw_id)){push @key,$where->{source_id},$where->{line};gap('usage_identity_unknown',$where->{source_id},$where->{line})}
+  my $id=hash(\@key); my $payload=hash(\%tokens);
+  if(my $old=$usage_by_id{$id}){
+    anomaly('usage_conflict',$id,$where) if hash({map {$_=>$old->{$_}} @token_fields}) ne $payload;
+    merge_root($old,$ctx->{root},$where);add_evidence($old,$where); return;
+  }
+  my $record={id=>$id,scope=>$scope,session_id=>$ctx->{session},root_session_id=>$ctx->{root},%tokens,evidence=>[$where]};
+  $usage_by_id{$id}=$record;push @usage,$record;
+}
+sub context {
+  my($d,$inherited,$source,$line)=@_;
+  my $has=0;
+  if(exists($d->{cwd})){
+    string($d->{cwd}) or fail(2,'invalid_project');
+    my $cwd_arg=Encode::encode('UTF-8',$d->{cwd});$cwd_arg=~s{\\}{/}g;
+    $cwd_arg=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e if $windows;
+    my $cwd=abs_path($cwd_arg); defined($cwd) && slash($cwd) eq $base or fail(2,'project_mismatch'); $has=1;
+  }
+  if(exists($d->{project_id})){
+    string($d->{project_id}) && $d->{project_id} eq $project or fail(2,'project_mismatch'); $has=1;
+  }
+  my $session=$d->{sessionId}//$d->{session_id};
+  my $same_session=!defined($session) || ident($session) eq ($inherited->{session}//'unknown');
+  return undef unless $has || $inherited->{validated} && $same_session;
+  my $root_id=$d->{rootSessionId}//$d->{root_session_id};
+  return {validated=>1,session=>defined($session)?ident($session):($inherited->{session}//'unknown'),root=>defined($root_id)?ident($root_id):($same_session?($inherited->{root}//'unknown'):'unknown')};
+}
+for my $input(sort @inputs){
+  my $path=absolute($input); checked($path,0); -f $path or fail(3,'source_not_file');
+  inside($path) || $allow or fail(2,'external_not_authorized');
+  slash($path) ne slash($out) or fail(3,'source_is_output');
+  my $source=hash(slash($path)); next if $seen_source{$source}++;
+  my $size=-s $path; defined($size) && $size<=16777216 or fail(2,'source_too_large');
+  my @before=lstat($path);
+  open my $fh,'<:raw',$path or fail(3,'source_unavailable');
+  my @opened=stat($fh);@before && @opened && $before[0]==$opened[0] && $before[1]==$opened[1] && -f $fh or fail(3,'source_changed');
+  local $/;my $raw=<$fh>//'';close $fh or fail(3,'source_unavailable');
+  checked($path,0);my @after=lstat($path);
+  @after && $after[0]==$before[0] && $after[1]==$before[1] && $after[7]==$before[7] && $after[9]==$before[9] or fail(3,'source_changed');
+  length($raw)<=16777216 or fail(2,'source_too_large');
+  my $text=eval {decode('UTF-8',$raw,FB_CROAK|LEAVE_SRC)}; defined($text) or fail(2,'invalid_utf8');
+  my @lines=split /\n/,$text,-1; pop @lines if @lines && $lines[-1] eq '';
+  my $meta={source_id=>$source,sha256=>sha256_hex($raw),bytes=>length($raw),lines=>scalar(@lines),accepted_lines=>0,unknown_lines=>0,deferred_tail=>0};push @sources,$meta;
+  my $inherited={validated=>0,session=>'unknown',root=>'unknown'}; my $line_no=0;
+  for my $line(@lines){
+    ++$line_no; ++$total_lines<=100000 or fail(2,'too_many_lines');length(Encode::encode('UTF-8',$line))<=1048576 or fail(2,'line_too_large');
+    $line=~s/\r\z//;
+    my $d=eval {$j->decode(Encode::encode('UTF-8',$line))};
+    if(!defined($d)){
+      if($line_no==@lines && $raw !~ /\n\z/){$meta->{deferred_tail}=1;++$deferred;gap('partial_tail',$source,$line_no);next}
+      fail(2,'invalid_jsonl');
+    }
+    object($d) or fail(2,'invalid_event');
+    my $kind=$d->{type}//''; !ref($kind) or fail(2,'invalid_event');
+    my $where=evidence($source,$line_no);my $ctx;
+    if($harness eq 'codex' && $kind eq 'session_meta'){
+      context($d,{validated=>0},$source,$line_no); # validar também claims externas conflitantes
+      object($d->{payload}) or fail(2,'invalid_event');
+      my $p=$d->{payload};my %session=%$p;$session{session_id}=$p->{id} if exists $p->{id};$inherited=context(\%session,{validated=>0},$source,$line_no)//{validated=>0,session=>'unknown',root=>'unknown'};
+      gap('missing_project',$source,$line_no) unless $inherited->{validated}; ++$meta->{accepted_lines};next;
+    }
+    $ctx=context($d,$inherited,$source,$line_no);
+    if($harness eq 'codex' && object($d->{payload})){
+      $ctx=context($d->{payload},$ctx//{validated=>0,session=>'unknown',root=>'unknown'},$source,$line_no);
+    }
+    if(!$ctx){gap('missing_project',$source,$line_no);++$meta->{unknown_lines};++$unknown_lines;next}
+    my $recognized=0;
+    if($harness eq 'claude' && ($kind eq 'assistant' || $kind eq 'user')){
+      object($d->{message}) or fail(2,'invalid_event'); my $m=$d->{message};my $content=$m->{content}//[];
+      if(ref($content) eq 'ARRAY'){
+        for my $part(@$content){
+          object($part) or next;
+          if(($part->{type}//'') eq 'tool_use'){
+            add_call($ctx,$part->{id},$part->{name},{name=>$part->{name}//'unknown',input=>$part->{input}//'unknown'},$where);$recognized=1;
+          } elsif(($part->{type}//'') eq 'tool_result'){
+            my $status='unknown';
+            if(exists $part->{is_error}){JSON::PP::is_bool($part->{is_error}) or fail(2,'invalid_status');$status=$part->{is_error}?'error':'success'}
+            add_result($ctx,$part->{tool_use_id},{content=>$part->{content}//'unknown',status=>$status},$status,$where);$recognized=1;
+          }
+        }
+      }
+      if(exists $m->{usage}){
+        object($m->{usage}) or fail(2,'invalid_usage');my %u=%{$m->{usage}};
+        $u{cache_read_tokens}=delete $u{cache_read_input_tokens} if exists $u{cache_read_input_tokens};
+        $u{cache_write_tokens}=delete $u{cache_creation_input_tokens} if exists $u{cache_creation_input_tokens};
+        add_usage($ctx,'message',\%u,$m->{id},$where);$recognized=1;
+      }
+    } elsif($harness eq 'codex' && $kind eq 'turn_context'){
+      object($d->{payload}) or fail(2,'invalid_event');$inherited=$ctx;$recognized=1;
+    } elsif($harness eq 'codex' && $kind eq 'response_item'){
+      object($d->{payload}) or fail(2,'invalid_event');my $p=$d->{payload};my $t=$p->{type}//'';
+      if($t eq 'function_call' || $t eq 'custom_tool_call'){
+        add_call($ctx,$p->{call_id},$p->{name},{name=>$p->{name}//'unknown',input=>$p->{arguments}//$p->{input}//'unknown'},$where);$recognized=1;
+      } elsif($t eq 'function_call_output' || $t eq 'custom_tool_call_output'){
+        add_result($ctx,$p->{call_id},{output=>$p->{output}//'unknown'},'unknown',$where);$recognized=1;
+      }
+    } elsif($harness eq 'codex' && $kind eq 'event_msg'){
+      object($d->{payload}) or fail(2,'invalid_event');my $p=$d->{payload};
+      if(($p->{type}//'') eq 'token_count' && object($p->{info})){
+        my $info=$p->{info};
+        for my $pair(['cumulative','total_token_usage'],['interval','last_token_usage']){
+          next unless exists $info->{$pair->[1]};object($info->{$pair->[1]}) or fail(2,'invalid_usage');
+          my %u=%{$info->{$pair->[1]}};$u{cache_read_tokens}=delete $u{cached_input_tokens} if exists $u{cached_input_tokens};
+          add_usage($ctx,$pair->[0],\%u,$p->{id},$where);
+        }
+        $recognized=1;
+      }
+    }
+    if($recognized){++$meta->{accepted_lines}}else{++$meta->{unknown_lines};++$unknown_lines;gap('unknown_event',$source,$line_no)}
+  }
+}
+for my $pending(@pending){
+  my($id,$digest,$status,$where,$root_id)=@$pending;
+  my $event=$calls{$id};if(!$event){gap('orphan_result',$where->{source_id},$where->{line});next}
+  if($event->{result_sha256} ne 'unknown' && $event->{result_sha256} ne $digest){anomaly('result_conflict',$id,$where)}
+  else {$event->{result_sha256}=$digest;$event->{status}=$status}
+  merge_root($event,$root_id,$where);
+  add_evidence($event,$where);
+}
+for my $e(@events,@usage){@{$e->{evidence}}=sort {$a->{source_id} cmp $b->{source_id} || $a->{line}<=>$b->{line}} @{$e->{evidence}}}
+@events=sort {$a->{id} cmp $b->{id}} @events;@usage=sort {$a->{id} cmp $b->{id}} @usage;
+%roots=map { $_->{root_session_id}=>1 } grep { $_->{root_session_id} ne 'unknown' } @events;
+my $manifest={mode=>'rebuild-selected',project_id=>$project_hash,project_root_id=>hash($base),harness=>$harness,adapter_version=>'1.0.0',policy_version=>1,sources=>\@sources,counts=>{tool_calls=>scalar(@events),usage_records=>scalar(@usage),known_root_sessions=>scalar(keys %roots),anomalies=>scalar(@anomalies)},coverage=>{source_count=>scalar(@sources),lines=>$total_lines,unknown_lines=>$unknown_lines,deferred_tails=>$deferred,complete=>JSON::PP::false,gaps=>\@gaps}};
+my $corpus={schema_version=>1,manifest=>$manifest,events=>\@events,usage_records=>\@usage,anomalies=>\@anomalies};
+my $bytes=$j->encode($corpus)."\n";length($bytes)<=16777216 or fail(2,'corpus_too_large');
+# Criar apenas os dois diretórios operacionais conhecidos; sem recursive mkdir.
+for my $dir("$root/.audora","$root/.audora/traces"){
+  if(!-e $dir){mkdir $dir or fail(3,'output_unavailable')}
+  checked($dir,0);-d $dir or fail(3,'unsafe_output');
+}
+checked(dirname($out),0);-d dirname($out) or fail(3,'unsafe_output');
+checked($out,0) if -e $out;
+my $temp="$out.tmp.$$";
+sysopen(my $of,$temp,O_WRONLY|O_CREAT|O_EXCL,0600) or fail(3,'output_unavailable');
+binmode $of;
+if(!print($of $bytes) || !close($of)){unlink $temp;fail(3,'output_unavailable')}
+if(!rename($temp,$out)){unlink $temp;fail(3,'output_unavailable')}
+emit({schema_version=>1,status=>'normalized',counts=>$manifest->{counts},coverage=>{deferred_tails=>$deferred,unknown_lines=>$unknown_lines}},0);
+PERL

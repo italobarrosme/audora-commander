@@ -1,0 +1,96 @@
+{
+    "schema_version":  1,
+    "harnesses":  {
+                      "claude":  {
+                                     "adapter":  "claude-code-plugin",
+                                     "capabilities":  [
+                                                          {
+                                                              "id":  "skill_loading",
+                                                              "declared":  true,
+                                                              "required":  true,
+                                                              "artifacts":  [
+                                                                                "skills/audora-commander/SKILL.md"
+                                                                            ],
+                                                              "semantics":  "on-demand-procedures"
+                                                          },
+                                                          {
+                                                              "id":  "session_start",
+                                                              "declared":  true,
+                                                              "required":  true,
+                                                              "artifacts":  [
+                                                                                "hooks/hooks.json",
+                                                                                "hooks/session-start"
+                                                                            ],
+                                                              "semantics":  "startup-context-pointer"
+                                                          },
+                                                          {
+                                                              "id":  "memory_validation",
+                                                              "declared":  true,
+                                                              "required":  true,
+                                                              "artifacts":  [
+                                                                                "hooks/hooks.json",
+                                                                                "hooks/memory-validate",
+                                                                                "hooks/memory-guard"
+                                                                            ],
+                                                              "semantics":  "post-write-detection"
+                                                          },
+                                                          {
+                                                              "id":  "memory_access",
+                                                              "declared":  true,
+                                                              "required":  true,
+                                                              "artifacts":  [
+                                                                                "hooks/memory-store",
+                                                                                "templates/memory-policy.json",
+                                                                                "agents/revisor.md",
+                                                                                "agents/curador.md"
+                                                                            ],
+                                                              "semantics":  "cooperative-access-control"
+                                                          }
+                                                      ]
+                                 },
+                      "codex":  {
+                                    "adapter":  "not-integrated",
+                                    "capabilities":  [
+                                                         {
+                                                             "id":  "skill_loading",
+                                                             "declared":  false,
+                                                             "required":  true,
+                                                             "artifacts":  [
+                                                                               "skills/audora-commander/SKILL.md"
+                                                                           ],
+                                                             "semantics":  "unverified"
+                                                         },
+                                                         {
+                                                             "id":  "session_start",
+                                                             "declared":  false,
+                                                             "required":  true,
+                                                             "artifacts":  [
+
+                                                                           ],
+                                                             "semantics":  "unverified"
+                                                         },
+                                                         {
+                                                             "id":  "memory_validation",
+                                                             "declared":  false,
+                                                             "required":  true,
+                                                             "artifacts":  [
+
+                                                                           ],
+                                                             "semantics":  "unverified"
+                                                         },
+                                                         {
+                                                             "id":  "memory_access",
+                                                             "declared":  false,
+                                                             "required":  true,
+                                                             "artifacts":  [
+                                                                               "hooks/memory-store",
+                                                                               "templates/memory-policy.json",
+                                                                               "agents/revisor.md",
+                                                                               "agents/curador.md"
+                                                                           ],
+                                                             "semantics":  "cooperative-access-control"
+                                                         }
+                                                     ]
+                                }
+                  }
+}

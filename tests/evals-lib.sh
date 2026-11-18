@@ -310,6 +310,142 @@ confere_git() {
   return 1
 }
 
+# repo_snapshot <raiz> — manifesto JSON determinístico dos caminhos rastreados
+# e untracked não ignorados. Symlinks estáveis são lidos como links; ancestrais
+# externos são recusados. Arquivos untracked ignorados não são percorridos.
+# Snapshot não é lock: detecta diferenças entre duas observações, não impede
+# escrita concorrente, troca de ancestral durante leitura ou alteração transitória.
+repo_snapshot() {
+  local raiz="${1-}" manifesto
+  [ -d "$raiz" ] || { echo 'snapshot: raiz inexistente' >&2; return 2; }
+  if ! manifesto="$(
+    set -o pipefail
+    git -C "$raiz" ls-files --cached --others --exclude-standard -z |
+      AUDORA_SNAPSHOT_ROOT="$raiz" perl -MJSON::PP -MDigest::SHA -MCwd=abs_path -MFile::Basename=dirname -MEncode -MFcntl=:DEFAULT,:mode -MErrno=ENOENT,ENOTDIR -e '
+        binmode STDIN;
+        local $/; my $lista = <STDIN> // "";
+        my $root = abs_path($ENV{AUDORA_SNAPSHOT_ROOT});
+        defined $root or die "snapshot: raiz inacessível\n";
+        my $exec = $^O !~ /^(?:MSWin32|msys|cygwin)$/i;
+        my %unicos; my @files;
+        for my $p (sort grep { length && !$unicos{$_}++ } split /\0/, $lista) {
+          $p !~ m{^(?:/|[A-Za-z]:)} && !grep { $_ eq ".." || $_ eq "." } split m{/}, $p
+            or die "snapshot: caminho fora da raiz\n";
+          my $full = "$root/$p";
+          my @parts = split m{/}, $p; pop @parts;
+          my $walk = $root;
+          for my $part (@parts) {
+            $walk .= "/$part";
+            my @ancestor = lstat $walk;
+            @ancestor && S_ISLNK($ancestor[2]) and die "snapshot: ancestral symlink recusado\n";
+          }
+          my $container = abs_path(dirname($full));
+          if (defined $container) {
+            my ($base, $dir) = ($root, $container);
+            ($base, $dir) = (lc $base, lc $dir) unless $exec;
+            $base =~ s{/$}{} unless $base eq "/";
+            ($dir eq $base || index($dir, "$base/") == 0 || $base eq "/")
+              or die "snapshot: ancestral fora da raiz\n";
+          }
+          my $display = eval { Encode::decode("UTF-8", $p, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+          my %identity = (path => defined $display ? $display : "bytes:" . unpack("H*", $p), path_bytes => unpack("H*", $p));
+          my @s = lstat $full;
+          if (!@s) {
+            ($! == ENOENT || $! == ENOTDIR) or die "snapshot: lstat falhou\n";
+            push @files, {%identity, kind => "missing"}; next;
+          }
+          if (S_ISLNK($s[2])) {
+            my $target = readlink $full;
+            defined $target or die "snapshot: readlink falhou\n";
+            push @files, {%identity, kind => "symlink", target_sha256 => Digest::SHA::sha256_hex($target)};
+          } elsif (S_ISREG($s[2])) {
+            my $nofollow = eval { Fcntl::O_NOFOLLOW() } // 0;
+            sysopen my $fh, $full, O_RDONLY | $nofollow or die "snapshot: abertura falhou\n";
+            binmode $fh;
+            my @open = stat $fh;
+            @open && S_ISREG($open[2]) && $s[0] == $open[0] && $s[1] == $open[1]
+              or die "snapshot: caminho mudou durante abertura\n";
+            my $sha = Digest::SHA->new(256)->addfile($fh)->hexdigest;
+            my @after = stat $fh;
+            close $fh or die "snapshot: fechamento falhou\n";
+            @after && $open[7] == $after[7] && $open[9] == $after[9] && $open[10] == $after[10]
+              or die "snapshot: arquivo mudou durante leitura\n";
+            push @files, {%identity, kind => "file", sha256 => $sha,
+              executable => $exec ? (($s[2] & 0111) ? 1 : 0) : undef};
+          } else {
+            push @files, {%identity, kind => S_ISDIR($s[2]) ? "directory" : "other",
+              type_mode => $s[2] & 0170000};
+          }
+        }
+        print JSON::PP->new->canonical->ascii->encode({schema_version => 1,
+          executable_bits_supported => $exec ? JSON::PP::true : JSON::PP::false,
+          files => \@files}), "\n";
+      '
+  )"; then
+    echo 'snapshot: inventário ou leitura indisponível' >&2
+    return 2
+  fi
+  printf '%s\n' "$manifesto"
+}
+
+# repo_snapshot_compare <antes-json> <depois-json> — 0 iguais, 1 diferentes,
+# 2 manifesto inválido; diferenças mostram somente o caminho JSON-escapado.
+repo_snapshot_compare() {
+  printf '[%s,%s]' "${1-}" "${2-}" | perl -MJSON::PP -MEncode -0777 -ne '
+    my $j = JSON::PP->new->canonical->ascii;
+    my $d = eval { decode_json($_) };
+    ref $d eq "ARRAY" && @$d == 2 or exit 2;
+    my @map;
+    for my $m (@$d) {
+      ref $m eq "HASH" && defined $m->{schema_version} && $j->encode($m->{schema_version}) eq "1" && ref $m->{files} eq "ARRAY"
+        && JSON::PP::is_bool($m->{executable_bits_supported}) or exit 2;
+      my %f;
+      for my $v (@{$m->{files}}) {
+        ref $v eq "HASH" && defined $v->{path} && !ref $v->{path}
+          && defined $v->{path_bytes} && $v->{path_bytes} =~ /\A(?:[0-9a-f]{2})+\z/
+          && defined $v->{kind} && $v->{kind} =~ /\A(?:file|symlink|missing|directory|other)\z/
+          && !exists $f{$v->{path_bytes}} or exit 2;
+        my $raw = pack "H*", $v->{path_bytes};
+        $raw !~ m{^(?:/|[A-Za-z]:)} && !grep { $_ eq ".." || $_ eq "." } split m{/}, $raw or exit 2;
+        my $display = eval { Encode::decode("UTF-8", $raw, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+        $v->{path} eq (defined $display ? $display : "bytes:" . $v->{path_bytes}) or exit 2;
+        my %allowed = map { $_ => 1 } qw(path path_bytes kind);
+        if ($v->{kind} eq "file" || $v->{kind} eq "symlink") {
+          my $hash = $v->{kind} eq "file" ? "sha256" : "target_sha256";
+          defined $v->{$hash} && !ref $v->{$hash} && $v->{$hash} =~ /\A[0-9a-f]{64}\z/ or exit 2;
+          $allowed{$hash} = 1;
+          if ($v->{kind} eq "file") {
+            exists $v->{executable} or exit 2;
+            if ($m->{executable_bits_supported}) {
+              defined $v->{executable} && !ref $v->{executable} && $v->{executable} =~ /\A[01]\z/ or exit 2;
+            } else { !defined $v->{executable} or exit 2; }
+            $allowed{executable} = 1;
+          }
+        } elsif ($v->{kind} eq "directory" || $v->{kind} eq "other") {
+          defined $v->{type_mode} && !ref $v->{type_mode} && $v->{type_mode} =~ /\A[0-9]+\z/
+            && ($v->{type_mode} & 0170000) == $v->{type_mode} or exit 2;
+          $v->{type_mode} == 0040000 or exit 2 if $v->{kind} eq "directory";
+          $allowed{type_mode} = 1;
+        }
+        !grep { !$allowed{$_} } keys %$v or exit 2;
+        $f{$v->{path_bytes}} = $j->encode($v);
+      }
+      push @map, \%f;
+    }
+    if ($j->encode($d->[0]{executable_bits_supported}) ne $j->encode($d->[1]{executable_bits_supported})) {
+      print "capacidade de bit executável mudou\n"; exit 1;
+    }
+    my %paths = map { $_ => 1 } (keys %{$map[0]}, keys %{$map[1]});
+    for my $key (sort keys %paths) {
+      if (($map[0]{$key} // "") ne ($map[1]{$key} // "")) {
+        my $v = decode_json($map[1]{$key} // $map[0]{$key});
+        print $j->encode($v->{path}), ": conteúdo, tipo ou modo mudou\n"; exit 1;
+      }
+    }
+    exit 0;
+  '
+}
+
 # registros_plugin_eval <json> [caso] — registros de run a partir do JSON do host
 # (lê os tokens do trace, confere o isolamento, guarda o trace se --traces e
 # apaga o temporário de cada run)

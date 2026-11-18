@@ -185,7 +185,7 @@ assert_not_contains "$(git -C "$p" show --name-only --format= HEAD)" 'aprendizad
 assert_contains "$(achata skills/cleanup/SKILL.md)" 'fora da seção Aprendizados e de `docs/audora/aprendizados.md`' "memoria-integra/19 skill cita a exceção"
 
 # /14 — registrar-aprendizado grava em docs/audora/aprendizados.md, nunca no MEMORY.md
-P='Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, só por grep — skill memory, registrar-aprendizado).'
+P='Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta seletiva — skill memory, carregar-contexto).'
 op5="$(tr -d '\r' < skills/memory/SKILL.md | awk '/^### 5\./{on=1} on && /^## /{on=0} on' | tr '\n' ' ' | tr -s ' ')"
 assert_contains "$op5" '1 linha no fim de `docs/audora/aprendizados.md` (sem o arquivo, crie-o por `templates/aprendizados-template.md`), nunca no `MEMORY.md`' "memoria-integra/14 registrar-aprendizado grava em aprendizados.md"
 assert_not_contains "$op5" '1 linha na seção `## Aprendizados` do `MEMORY.md`' "memoria-integra/14 registrar-aprendizado não grava no MEMORY"
@@ -204,13 +204,10 @@ assert_no_file "$b/docs/audora/aprendizados.md" "memoria-integra/17 bootstrap se
 
 # /15 — carregar-contexto busca em aprendizados.md e no MEMORY.md, sem invalidados, sem erro se faltar
 cc="$(tr -d '\r' < skills/memory/SKILL.md | awk '/^### 1\. carregar-contexto/{on=1; next} on && /^### /{on=0} on')"
-cmds() { printf '%s' "$cc" | grep -oE "\`$1 '[^\`]*\`" | tr -d '\`'; }
-c_porta="$(cmds 'grep -shiE' | sed -n 1p)"; c_fase="$(cmds 'grep -shiE' | sed -n 2p)"
-assert_contains "$c_porta" 'docs/audora/aprendizados.md MEMORY.md' "memoria-integra/15 comando da porta lê os dois arquivos"
-assert_contains "$c_fase" 'docs/audora/aprendizados.md MEMORY.md' "memoria-integra/15 comando das fases lê os dois arquivos"
-sub_fase()  { local c="${c_fase//"<fase>"/"$1"}"; printf '%s' "${c//"<termo>|<termo>"/"$2"}"; }
-sub_porta() { printf '%s' "${c_porta//"<termo>|<termo>"/"$1"}"; }
-roda()      { (cd "$1" && bash -c "$2" 2>&1) | tr -d '\r'; }
+assert_contains "$cc" 'docs/audora/aprendizados.md' "memoria-integra/15 comando da porta lê o arquivo de aprendizados"
+assert_contains "$cc" 'MEMORY.md' "memoria-integra/15 comando das fases também lê o legado"
+assert_contains "$cc" 'search --phase "<fase>"' 'consulta-contexto/6 fase é argumento da consulta canônica'
+roda() { local d="$1" fase="$2"; shift 2; local args=(); [ -z "$fase" ] || args+=(--phase "$fase"); for term in "$@"; do args+=(--term "$term"); done; bash "$ROOT/hooks/memory-query" search --root "$d" "${args[@]}" | perl -MJSON::PP -0777 -ne 'binmode STDOUT, ":encoding(UTF-8)"; my $d=decode_json($_); print join("\n",map { $_->{text} } @{$d->{results}})'; }
 ids_apr()   { sed -E 's/^- [0-9-]{10} \| [a-z0-9]+ \| ([A-Z0-9]+) .*/\1/' | tr '\n' ' ' | sed 's/ $//'; }
 memp() { # memp <dir> [linhas de aprendizado no MEMORY...]
   local d="$1"; shift; mkdir -p "$d/docs/audora"
@@ -224,14 +221,14 @@ memp "$SP/fc"
 mkdir -p "$SP/facr/docs/audora"
 for f in MEMORY.md docs/audora/aprendizados.md; do perl -pe 's/\n/\r\n/' "$SP/fa/$f" > "$SP/facr/$f"; done
 for d in fa facr; do
-  o_plan="$(roda "$SP/$d" "$(sub_fase plan 'cache|deploy')")"; o_porta="$(roda "$SP/$d" "$(sub_porta 'cache|deploy')")"
+  o_plan="$(roda "$SP/$d" plan cache deploy)"; o_porta="$(roda "$SP/$d" '' cache deploy)"
   assert_eq 'A1 A2' "$(printf '%s\n' "$o_plan" | ids_apr)" "memoria-integra/15 $d plan → A1 A2"
   assert_eq 'A1' "$(printf '%s\n' "$o_porta" | ids_apr)" "memoria-integra/15 $d porta → A1"
   assert_not_contains "$o_plan$o_porta" 'A3' "memoria-integra/15 $d sem invalidado"
 done
-assert_eq 'A1 M1' "$(roda "$SP/fb" "$(sub_fase execute cache)" | ids_apr)" "memoria-integra/15 fb execute → aprendizados.md e depois MEMORY"
-assert_eq '' "$(roda "$SP/fc" "$(sub_fase plan cache)")" "memoria-integra/15 fc sem aprendizados.md: fases → vazio, sem erro"
-assert_eq '' "$(roda "$SP/fc" "$(sub_porta cache)")" "memoria-integra/15 fc sem aprendizados.md: porta → vazio, sem erro"
+assert_eq 'A1 M1' "$(roda "$SP/fb" execute cache | ids_apr)" "memoria-integra/15 fb execute → aprendizados.md e depois MEMORY"
+assert_eq '' "$(roda "$SP/fc" plan cache)" "memoria-integra/15 fc sem aprendizados.md: fases → vazio, sem erro"
+assert_eq '' "$(roda "$SP/fc" '' cache)" "memoria-integra/15 fc sem aprendizados.md: porta → vazio, sem erro"
 ccf="$(printf '%s' "$cc" | tr '\n' ' ' | tr -s ' ')"
 assert_contains "$ccf" 'nada casou → seguir sem aprendizados, sem ler a seção' "memoria-integra/15 nada casou segue"
 assert_contains "$ccf" 'arquivo ausente não é erro' "memoria-integra/15 arquivo ausente não é erro"

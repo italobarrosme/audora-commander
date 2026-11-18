@@ -1,0 +1,456 @@
+{
+    "$schema":  "https://json-schema.org/draft/2020-12/schema",
+    "$id":  "https://audora.local/schemas/dream-run-codex-schema.json",
+    "title":  "Lote experimental Codex v2",
+    "type":  "object",
+    "additionalProperties":  false,
+    "required":  [
+                     "schema_version",
+                     "id",
+                     "status",
+                     "identity",
+                     "snapshot_mode",
+                     "calls",
+                     "proposals",
+                     "coverage",
+                     "publication",
+                     "trust",
+                     "provider",
+                     "experimental"
+                 ],
+    "properties":  {
+                       "schema_version":  {
+                                              "const":  2
+                                          },
+                       "id":  {
+                                  "$ref":  "dream-finding-schema.json#/$defs/hash"
+                              },
+                       "status":  {
+                                      "enum":  [
+                                                   "running",
+                                                   "complete",
+                                                   "partial",
+                                                   "inconclusive",
+                                                   "unknown-outcome"
+                                               ]
+                                  },
+                       "snapshot_mode":  {
+                                             "enum":  [
+                                                          "managed-cooperative",
+                                                          "legacy-stable-files"
+                                                      ]
+                                         },
+                       "identity":  {
+                                        "type":  "object",
+                                        "additionalProperties":  false,
+                                        "required":  [
+                                                         "schema_version",
+                                                         "root_sha256",
+                                                         "corpus_sha256",
+                                                         "memory_revision",
+                                                         "memory",
+                                                         "policy",
+                                                         "prompt_sha256",
+                                                         "orchestrator_sha256",
+                                                         "executor",
+                                                         "max_calls",
+                                                         "timeout_seconds",
+                                                         "max_budget_usd",
+                                                         "nonce",
+                                                         "plugin_sha256",
+                                                         "unknown_cost_acknowledged"
+                                                     ],
+                                        "properties":  {
+                                                           "schema_version":  {
+                                                                                  "const":  2
+                                                                              },
+                                                           "root_sha256":  {
+                                                                               "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                           },
+                                                           "corpus_sha256":  {
+                                                                                 "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                             },
+                                                           "memory_revision":  {
+                                                                                   "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                               },
+                                                           "prompt_sha256":  {
+                                                                                 "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                             },
+                                                           "orchestrator_sha256":  {
+                                                                                       "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                   },
+                                                           "memory":  {
+                                                                          "type":  "object",
+                                                                          "minProperties":  1,
+                                                                          "maxProperties":  4,
+                                                                          "additionalProperties":  {
+                                                                                                       "type":  "object",
+                                                                                                       "additionalProperties":  false,
+                                                                                                       "required":  [
+                                                                                                                        "sha256",
+                                                                                                                        "text"
+                                                                                                                    ],
+                                                                                                       "properties":  {
+                                                                                                                          "sha256":  {
+                                                                                                                                         "oneOf":  [
+                                                                                                                                                       {
+                                                                                                                                                           "type":  "null"
+                                                                                                                                                       },
+                                                                                                                                                       {
+                                                                                                                                                           "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                                                       }
+                                                                                                                                                   ]
+                                                                                                                                     },
+                                                                                                                          "text":  {
+                                                                                                                                       "type":  "string",
+                                                                                                                                       "maxLength":  65536
+                                                                                                                                   }
+                                                                                                                      }
+                                                                                                   }
+                                                                      },
+                                                           "policy":  {
+                                                                          "type":  "object",
+                                                                          "additionalProperties":  false,
+                                                                          "required":  [
+                                                                                           "version",
+                                                                                           "shards",
+                                                                                           "events_per_shard",
+                                                                                           "metadata_only",
+                                                                                           "publish"
+                                                                                       ],
+                                                                          "properties":  {
+                                                                                             "version":  {
+                                                                                                             "const":  1
+                                                                                                         },
+                                                                                             "shards":  {
+                                                                                                            "const":  4
+                                                                                                        },
+                                                                                             "events_per_shard":  {
+                                                                                                                      "const":  20
+                                                                                                                  },
+                                                                                             "metadata_only":  {
+                                                                                                                   "const":  true
+                                                                                                               },
+                                                                                             "publish":  {
+                                                                                                             "const":  false
+                                                                                                         }
+                                                                                         }
+                                                                      },
+                                                           "executor":  {
+                                                                            "additionalProperties":  false,
+                                                                            "properties":  {
+                                                                                               "resolved_model":  {
+                                                                                                                      "type":  "null"
+                                                                                                                  },
+                                                                                               "model":  {
+                                                                                                             "maxLength":  120,
+                                                                                                             "pattern":  "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$",
+                                                                                                             "minLength":  1,
+                                                                                                             "type":  "string"
+                                                                                                         },
+                                                                                               "codex_home":  {
+                                                                                                                  "minLength":  1,
+                                                                                                                  "type":  "string"
+                                                                                                              },
+                                                                                               "cli":  {
+                                                                                                           "minLength":  1,
+                                                                                                           "type":  "string"
+                                                                                                       },
+                                                                                               "provider":  {
+                                                                                                                "const":  "codex"
+                                                                                                            },
+                                                                                               "runtime":  {
+                                                                                                               "additionalProperties":  false,
+                                                                                                               "properties":  {
+                                                                                                                                  "node_version":  {
+                                                                                                                                                       "minLength":  1,
+                                                                                                                                                       "type":  "string"
+                                                                                                                                                   },
+                                                                                                                                  "node_sha256":  {
+                                                                                                                                                      "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                                                  },
+                                                                                                                                  "node_path":  {
+                                                                                                                                                    "minLength":  1,
+                                                                                                                                                    "type":  "string"
+                                                                                                                                                }
+                                                                                                                              },
+                                                                                                               "type":  "object",
+                                                                                                               "required":  [
+                                                                                                                                "node_path",
+                                                                                                                                "node_sha256",
+                                                                                                                                "node_version"
+                                                                                                                            ]
+                                                                                                           },
+                                                                                               "capability_sha256":  {
+                                                                                                                         "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                     },
+                                                                                               "cli_sha256":  {
+                                                                                                                  "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                              },
+                                                                                               "cli_version":  {
+                                                                                                                   "minLength":  1,
+                                                                                                                   "type":  "string"
+                                                                                                               },
+                                                                                               "interpreter":  {
+                                                                                                                   "oneOf":  [
+                                                                                                                                 {
+                                                                                                                                     "type":  "null"
+                                                                                                                                 },
+                                                                                                                                 {
+                                                                                                                                     "additionalProperties":  false,
+                                                                                                                                     "properties":  {
+                                                                                                                                                        "node_version":  {
+                                                                                                                                                                             "minLength":  1,
+                                                                                                                                                                             "type":  "string"
+                                                                                                                                                                         },
+                                                                                                                                                        "node_sha256":  {
+                                                                                                                                                                            "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                                                                        },
+                                                                                                                                                        "node_path":  {
+                                                                                                                                                                          "minLength":  1,
+                                                                                                                                                                          "type":  "string"
+                                                                                                                                                                      }
+                                                                                                                                                    },
+                                                                                                                                     "type":  "object",
+                                                                                                                                     "required":  [
+                                                                                                                                                      "node_path",
+                                                                                                                                                      "node_sha256",
+                                                                                                                                                      "node_version"
+                                                                                                                                                  ]
+                                                                                                                                 }
+                                                                                                                             ]
+                                                                                                               },
+                                                                                               "adapter_version":  {
+                                                                                                                       "const":  "1.0.0"
+                                                                                                                   },
+                                                                                               "mode":  {
+                                                                                                            "const":  "codex-isolated-experimental"
+                                                                                                        },
+                                                                                               "capability_file":  {
+                                                                                                                       "minLength":  1,
+                                                                                                                       "type":  "string"
+                                                                                                                   },
+                                                                                               "profile_sha256":  {
+                                                                                                                      "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                  }
+                                                                                           },
+                                                                            "type":  "object",
+                                                                            "required":  [
+                                                                                             "adapter_version",
+                                                                                             "capability_file",
+                                                                                             "capability_sha256",
+                                                                                             "cli",
+                                                                                             "cli_sha256",
+                                                                                             "cli_version",
+                                                                                             "codex_home",
+                                                                                             "interpreter",
+                                                                                             "mode",
+                                                                                             "model",
+                                                                                             "profile_sha256",
+                                                                                             "provider",
+                                                                                             "resolved_model",
+                                                                                             "runtime"
+                                                                                         ]
+                                                                        },
+                                                           "max_calls":  {
+                                                                             "type":  "integer",
+                                                                             "minimum":  1,
+                                                                             "maximum":  5
+                                                                         },
+                                                           "timeout_seconds":  {
+                                                                                   "type":  "integer",
+                                                                                   "minimum":  1,
+                                                                                   "maximum":  300
+                                                                               },
+                                                           "max_budget_usd":  {
+                                                                                  "type":  "null"
+                                                                              },
+                                                           "nonce":  {
+                                                                         "type":  "string",
+                                                                         "maxLength":  64,
+                                                                         "pattern":  "^[A-Za-z0-9._-]*$"
+                                                                     },
+                                                           "plugin_sha256":  {
+                                                                                 "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                             },
+                                                           "unknown_cost_acknowledged":  {
+                                                                                             "const":  true
+                                                                                         }
+                                                       }
+                                    },
+                       "calls":  {
+                                     "type":  "array",
+                                     "maxItems":  5,
+                                     "items":  {
+                                                   "type":  "object",
+                                                   "additionalProperties":  false,
+                                                   "required":  [
+                                                                    "id",
+                                                                    "role",
+                                                                    "state",
+                                                                    "request_sha256"
+                                                                ],
+                                                   "properties":  {
+                                                                      "id":  {
+                                                                                 "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                             },
+                                                                      "role":  {
+                                                                                   "enum":  [
+                                                                                                "curator",
+                                                                                                "reviewer"
+                                                                                            ]
+                                                                               },
+                                                                      "state":  {
+                                                                                    "enum":  [
+                                                                                                 "inflight",
+                                                                                                 "completed",
+                                                                                                 "invalid-response",
+                                                                                                 "unknown-outcome"
+                                                                                             ]
+                                                                                },
+                                                                      "request_sha256":  {
+                                                                                             "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                         },
+                                                                      "response_sha256":  {
+                                                                                              "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                          },
+                                                                      "raw_response_sha256":  {
+                                                                                                  "oneOf":  [
+                                                                                                                {
+                                                                                                                    "type":  "null"
+                                                                                                                },
+                                                                                                                {
+                                                                                                                    "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                }
+                                                                                                            ]
+                                                                                              },
+                                                                      "adapter_response_sha256":  {
+                                                                                                      "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                  },
+                                                                      "adapter_output_sha256":  {
+                                                                                                    "oneOf":  [
+                                                                                                                  {
+                                                                                                                      "type":  "null"
+                                                                                                                  },
+                                                                                                                  {
+                                                                                                                      "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                  }
+                                                                                                              ]
+                                                                                                }
+                                                                  },
+                                                   "allOf":  [
+                                                                 {
+                                                                     "then":  {
+                                                                                  "properties":  {
+                                                                                                     "adapter_output_sha256":  {
+                                                                                                                                   "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                               },
+                                                                                                     "raw_response_sha256":  {
+                                                                                                                                 "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                                                                                                             }
+                                                                                                 },
+                                                                                  "required":  [
+                                                                                                   "response_sha256",
+                                                                                                   "raw_response_sha256",
+                                                                                                   "adapter_output_sha256",
+                                                                                                   "adapter_response_sha256"
+                                                                                               ]
+                                                                              },
+                                                                     "if":  {
+                                                                                "properties":  {
+                                                                                                   "state":  {
+                                                                                                                 "const":  "completed"
+                                                                                                             }
+                                                                                               },
+                                                                                "required":  [
+                                                                                                 "state"
+                                                                                             ]
+                                                                            }
+                                                                 },
+                                                                 {
+                                                                     "then":  {
+                                                                                  "required":  [
+                                                                                                   "raw_response_sha256",
+                                                                                                   "adapter_output_sha256"
+                                                                                               ]
+                                                                              },
+                                                                     "if":  {
+                                                                                "properties":  {
+                                                                                                   "state":  {
+                                                                                                                 "enum":  [
+                                                                                                                              "completed",
+                                                                                                                              "invalid-response",
+                                                                                                                              "unknown-outcome"
+                                                                                                                          ]
+                                                                                                             }
+                                                                                               },
+                                                                                "required":  [
+                                                                                                 "state"
+                                                                                             ]
+                                                                            }
+                                                                 }
+                                                             ]
+                                               }
+                                 },
+                       "proposals":  {
+                                         "type":  "integer",
+                                         "minimum":  0,
+                                         "maximum":  40
+                                     },
+                       "coverage":  {
+                                        "type":  "object",
+                                        "additionalProperties":  false,
+                                        "required":  [
+                                                         "eligible_total",
+                                                         "analyzed_events",
+                                                         "eligible_root_sessions",
+                                                         "excluded_events",
+                                                         "truncated"
+                                                     ],
+                                        "properties":  {
+                                                           "eligible_total":  {
+                                                                                  "type":  "integer",
+                                                                                  "minimum":  0,
+                                                                                  "maximum":  2000
+                                                                              },
+                                                           "analyzed_events":  {
+                                                                                   "type":  "integer",
+                                                                                   "minimum":  0,
+                                                                                   "maximum":  80
+                                                                               },
+                                                           "eligible_root_sessions":  {
+                                                                                          "type":  "integer",
+                                                                                          "minimum":  0,
+                                                                                          "maximum":  80
+                                                                                      },
+                                                           "excluded_events":  {
+                                                                                   "type":  "integer",
+                                                                                   "minimum":  0,
+                                                                                   "maximum":  2000
+                                                                               },
+                                                           "truncated":  {
+                                                                             "type":  "boolean"
+                                                                         }
+                                                       }
+                                    },
+                       "publication":  {
+                                           "const":  "unsupported"
+                                       },
+                       "trust":  {
+                                     "const":  "untrusted-model-proposals"
+                                 },
+                       "findings_sha256":  {
+                                               "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                           },
+                       "proposals_sha256":  {
+                                                "$ref":  "dream-finding-schema.json#/$defs/hash"
+                                            },
+                       "provider":  {
+                                        "const":  "codex"
+                                    },
+                       "experimental":  {
+                                            "const":  true
+                                        }
+                   },
+    "$comment":  "Codex v2 experimental: custo USD e modelo efetivo desconhecidos; evidência bruta é revalidada em show. Não qualifica publicação v1."
+}

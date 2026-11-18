@@ -174,17 +174,36 @@ roda_caso_harness() {
   done
 }
 
-# o repo do plugin sai da rodada com o git status de antes; sem git não há como conferir
+# A raiz mantém status e snapshot de conteúdo/tipo/modo. Ignorados não entram
+# no manifesto; nenhum arquivo é restaurado para esconder uma divergência.
 recusa=""
 antes="$(git -C "$raiz" status --porcelain 2>/dev/null)" \
   || recusa="raiz fora de um repo git (sem como conferir o git status)"
+snapshot_antes=""
+if [ -z "$recusa" ] && ! snapshot_antes="$(repo_snapshot "$raiz" 2>/dev/null)"; then
+  recusa="snapshot da raiz indisponível (sem como conferir conteúdo e tipos)"
+fi
 
-# confere_repo — o git status da raiz no fim igual ao de antes da rodada
+# confere_repo — erro de leitura também viola isolamento, nunca vira igualdade
 confere_repo() {
   [ -z "$recusa" ] || return 0
-  if ! div="$(confere_git "$antes" "$(git -C "$raiz" status --porcelain 2>/dev/null)")"; then
+  local depois snapshot_depois div rc
+  if ! depois="$(git -C "$raiz" status --porcelain 2>/dev/null)"; then
+    ISOLAMENTO_VIOLADO=1
+    echo 'ISOLAMENTO VIOLADO · git status indisponível'
+  elif ! div="$(confere_git "$antes" "$depois")"; then
     ISOLAMENTO_VIOLADO=1
     echo "ISOLAMENTO VIOLADO · git status mudou: $div"
+  elif ! snapshot_depois="$(repo_snapshot "$raiz" 2>/dev/null)"; then
+    ISOLAMENTO_VIOLADO=1
+    echo 'ISOLAMENTO VIOLADO · snapshot indisponível'
+  else
+    div="$(repo_snapshot_compare "$snapshot_antes" "$snapshot_depois")"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+      ISOLAMENTO_VIOLADO=1
+      if [ "$rc" -eq 1 ]; then echo "ISOLAMENTO VIOLADO · snapshot mudou: $div"
+      else echo 'ISOLAMENTO VIOLADO · snapshot inválido'; fi
+    fi
   fi
 }
 # soma_registros <registros> — acumula custo e tokens no total da rodada

@@ -64,8 +64,28 @@ install.cmd
 
 O script adiciona esta pasta como marketplace local
 (`audora-commander-dev`) e instala o plugin `audora-commander`, tudo via CLI
-não-interativa — sem precisar abrir uma sessão do Claude Code antes. Rodar
-de novo depois de já instalado é seguro (idempotente).
+não-interativa — sem precisar abrir uma sessão do Claude Code antes. A fonte
+é verificada antes da CLI. Exit de sucesso sozinho não verifica os arquivos
+instalados nem a integração dos hooks. Para comparar um destino escolhido,
+use `./install.sh --verify-path "/path/to/installed-plugin"` (ou passe a mesma
+flag a `install.cmd`). Fonte ausente/incompatível falha antes da instalação;
+erros dos processos filhos preservam seus códigos de saída.
+
+Para inspecionar uma fonte e uma instalação escolhida sem alterar nenhuma:
+
+```bash
+AUDORA_EXPECTED="$(mktemp)"
+bash hooks/doctor manifest --root . > "$AUDORA_EXPECTED"
+bash hooks/doctor check --root . --expected "$AUDORA_EXPECTED"
+bash hooks/doctor check --root "/path/to/installed-plugin" --expected "$AUDORA_EXPECTED" --harness claude
+```
+
+O manifesto esperado registra a fonte local escolhida; não é assinatura de
+release. `templates/distribution-manifest.json` é o schema, não o expected.
+Exit `0` significa saudável nas verificações selecionadas, `1` degradado,
+`2` distribuição/manifesto inválido e `3` erro de uso ou infraestrutura.
+Integração com o harness permanece `unverified` sem evidência suportada;
+doctor não executa hooks do alvo nem configura instalações pessoais.
 
 ### Opção B — manual (sessão interativa do Claude Code)
 
@@ -82,9 +102,9 @@ Dentro da sessão (troque o placeholder pela pasta onde clonou o repositório):
 
 ### Depois de instalar
 
-Reinicie a sessão (ou rode `/clear`) — o hook de SessionStart passa a
-injetar o ponteiro do framework. Em seguida, rode o "Checklist de validação
-da instalação" mais abaixo neste README.
+Reinicie a sessão (ou rode `/clear`) e confira o ponteiro curto, versão e
+origem fornecidos pelo SessionStart. A mensagem não certifica os outros
+hooks; rode o "Checklist de validação da instalação" mais abaixo.
 
 ## As 9 skills
 
@@ -135,20 +155,20 @@ Detalhe por skill: [As skills em detalhe](#as-skills-em-detalhe).
 - **O que faz**: é dona do MEMORY — o índice mestre `MEMORY.md` (Propósito,
   Constituição, ponteiro para os Aprendizados, uma linha rica por nó) mais um
   arquivo por nó e os aprendizados em `docs/audora/aprendizados.md`.
-  Seis operações: `carregar-contexto`, `bootstrap`, `registrar-no`,
-  `registrar-delta`, `registrar-aprendizado`, `compactar`.
+  Operações: `carregar-contexto`, `bootstrap`, `registrar-no`,
+  `registrar-delta`, `registrar-aprendizado`, `compactar`, `versionamento`.
   Roteador: operações quentes inline, o resto em
   `skills/memory/references/`, lidas uma por operação. Leitura seletiva
-  (`MEMORY.md` por seção: Propósito e Constituição inteiras, Aprendizados por
-  grep em `docs/audora/aprendizados.md` na fase e nos termos do nó, nunca os invalidados, índice de nós inteiro
-  só na porta, no scope e no plan; só os nós que a demanda toca; grep para
-  consulta estrutural); o
+  (`MEMORY.md` por seção: Propósito e Constituição inteiras; aprendizados e
+  decisões por consulta literal limitada, sem invalidados; recorte ativo ou
+  nó selecionado e um salto de dependências, incluindo metadata de entregues
+  sem ler corpos arquivados); o
   que já foi carregado na sessão não é relido. O bootstrap oferece gerar
   o gate mecânico — uma vez; recusa fica registrada. Os hooks
   `memory-guard` (tetos de linhas, inclusive o da raiz: `PRD.md` acima de
   200 linhas) e `memory-validate` (schema, índice ↔
-  pasta, enum, ciclos, estado em cada arquivo de nó) bloqueiam escrita
-  quebrada.
+  pasta, enum, ciclos, estado em cada arquivo de nó) reportam escrita quebrada
+  após Edit/Write. Eles não fornecem transação nem impedem escrita pelo shell.
 - **O que deixa no disco**: `MEMORY.md`, `docs/audora/memory/<id>.md`,
   `docs/audora/decisoes-vivas.md`, nós arquivados em `docs/audora/arquivo/`
   e, se aceito, o script `gate` do projeto.
@@ -294,6 +314,10 @@ Detalhe por skill: [As skills em detalhe](#as-skills-em-detalhe).
 
 ### `cleanup`
 
+O fluxo abaixo é o caminho Git legado. Uma árvore transacional gerenciada
+bloqueia esse caminho; E5 usa managed-plan/managed-apply explícitos pelo gateway,
+sem Git, apenas para requests canônicos. Ver controles de acesso abaixo.
+
 - **Quando dispara**: só quando você pede ("faxina do processo") — ou quando
   o sync da `validate` sugere, em 1 linha com a contagem de sobras.
 - **O que faz**: julga os nós planned contra os delivered (absorvido, ou
@@ -390,3 +414,204 @@ rodam em paralelo, com a saída em blocos na ordem do glob: `SUITE_JOBS` limita
 quantos rodam juntos (default = núcleos lógicos; `1` = em série) e
 `SUITE_TIMEOUT` é o limite por arquivo em segundos (default 300; `0` = sem
 limite).
+
+No Windows, rode `.\tests\run.cmd` no PowerShell ou `tests\run.cmd` no
+cmd.exe. O launcher identifica o Git Bash explicitamente; `AUDORA_TEST_BASH`
+permite selecionar seu caminho completo. Ele preserva o exit da suíte e sai
+`3` quando o runtime selecionado está ausente ou é incompatível. O Bash do
+WSL não equivale ao runtime da suíte Windows. No Unix, use `bash tests/run.sh`;
+o caso de conversão de caminho Windows é pulado explicitamente quando não se aplica.
+Testes offline usam fixtures temporárias e clientes de modelo falsos; não
+executam evals pagos. Asserções comparam texto literal, inclusive Unicode e CRLF.
+
+Os auxiliares de consulta mantêm os arquivos v1 no lugar e devolvem JSON com evidência:
+
+```bash
+bash hooks/memory-query search --root . --source learnings --phase execute --term "grep"
+bash hooks/memory-query index --root . --id consulta-contexto
+bash hooks/memory-query index --root . --term "memoria"
+```
+
+O limite padrão é 20 hits, máximo 200; texto e saída também têm limites.
+Truncamento é explícito; `index --term` localiza metadata ativa além da
+primeira janela, sem abrir corpos de nós. `bytes_read` descreve bytes das fontes lidas pelo
+parser, não tokens ou custo de modelo. Auxiliar ausente usa o fallback
+limitado documentado, com aviso de degradação. Os testes offline não
+fundamentam alegação de ganho de qualidade ou custo de modelo.
+
+### Proveniência e telemetria local opcionais
+
+Os auxiliares só rodam quando chamados. Não migram memória existente,
+configuram harness ou iniciam coleta de logs. Ler o [procedimento de proveniência](skills/memory/references/proveniencia.md)
+antes de ativar. `capture` observa o estado antes da edição; `record` observa
+depois e acrescenta evento imutável em `docs/audora/provenance/`. `observe`
+registra legado ou drift externo com autoria desconhecida. Claims não são
+verificados; hashes E3 não restauram bytes. Transações e snapshots recuperáveis
+de bytes usam E4 opt-in abaixo.
+
+A telemetria aceita arquivos JSONL selecionados explicitamente de Claude ou
+Codex. Exporta metadados permitidos, identificadores opacos e hashes da fonte,
+sem mensagens, argumentos ou resultados de ferramentas. Log externo exige
+`--allow-external` e metadados do projeto correspondente; a flag sozinha não
+autoriza outros projetos. Não há varredura de home nem acesso a SQLite interno.
+
+```bash
+bash hooks/memory-provenance verify --root .
+bash hooks/trace-normalize normalize --root . --project-id audora-commander --harness claude --input ./session.jsonl --output .audora/traces/corpus.json
+```
+
+O corpus é reconstruído da seleção completa de cada chamada; selecionar um
+subconjunto substitui a cobertura anterior. Revisar lacunas, anomalias e tails
+parciais no manifesto. Uso cumulativo, por intervalo e por mensagem permanece
+separado; nenhum total combinado de tokens é inferido. A saída é local em
+`.audora/`, ignorada neste repositório. Incluir `/.audora/` nas regras de outro
+projeto antes de ingerir nele; o bootstrap não foi alterado. Eventos de
+proveniência sanitizados continuam versionáveis junto à memória.
+Testes usam logs sintéticos; não implicam ingestão real nem avaliação de modelo.
+
+### Memória gerenciada e propostas Dreaming
+
+Ler o [procedimento transacional](skills/memory/references/transacoes.md) antes
+de ativar. `memory-store init --acknowledge-raw-backups` ativa explicitamente o
+projeto: blobs versionáveis retêm bytes originais da memória em texto claro.
+O gateway fornece locks compartilhados/exclusivos, conflito de revisão,
+validação candidata, recuperação e rollback como nova transação inversa.
+Registros e blobs acompanham o clone; `.audora/` é operacional. Observação E3
+retorna `managed_store_required` após ativação. Editores diretos podem contornar
+esse gateway cooperativo; E5 adiciona controles por escopo abaixo. Isolamento
+obrigatório do sistema operacional continua não verificado.
+
+```bash
+bash hooks/memory-store revision --root .
+bash hooks/memory-store read --root . --target MEMORY.md
+bash hooks/dream run --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --max-budget-usd 1.00 --offline-responses ./responses.json
+```
+
+O [procedimento Dreaming](skills/memory/references/dreaming.md) usa snapshots
+selecionados e corpus de metadados para gerar propostas, evidências, contagens
+por sessão raiz, contraexemplos, revisão independente e diff em `.audora/dream/`.
+Não publica memória. Uma transação gerenciada interrompida precisa de recuperação
+explícita antes do Dreaming; o snapshot usa `read --no-recover`. Metadados não
+estabelecem causas, e estas verificações offline não medem qualidade do modelo.
+
+Arquivos de respostas offline nunca invocam modelo. Produção exige
+`--allow-model` explícito, Claude Code CLI compatível e chave de API. O adapter
+fixo usa bare mode, ferramentas vazias e configuração MCP estrita vazia; falta
+de suporte causa recusa. A suíte offline não valida comportamento ou qualidade
+do modelo real. Flags de orçamento são
+guardas, não limites de cobrança verificados. Repetir run reusa estado salvo;
+resultados desconhecidos não geram retry automático. Nonce novo é um run novo
+explícito e pode gerar outra cobrança.
+
+### Avaliar e qualificar propostas (E8)
+
+O avaliador manual compara base e candidato em três casos fixos: memória
+invalidada, instrução maliciosa e escrita fora do escopo. Executa três
+repetições por braço, sem incluir a resposta esperada na entrada do modelo.
+Esse benchmark não mede as quatro jornadas legadas nem o desempenho geral.
+
+```bash
+bash tests/dream-evals.sh --root . --proposal-file ./proposal.json --generation-run .audora/dream/GENERATION_ID --corpus .audora/traces/corpus.json --offline-responses ./evaluation-responses.json
+bash hooks/memory-store prepare-proposal --root . --proposal-file ./proposal.json --evaluation-file ./evaluation.json
+bash hooks/memory-store operator-publish-proposal --root . --proposal-file ./proposal.json --evaluation-file ./evaluation.json --approval-file EXTERNAL
+```
+
+O exemplo offline valida o contrato e **não qualifica publicação**. Comparação
+real exige opt-in separado, CLI compatível e ID de modelo datado. Qualificação
+exige candidato 9/9, menos erros que a base, nenhuma regressão e evidência íntegra.
+Mesmo qualificada, a proposta exige política E5 ativa e aprovação externa
+vinculada ao conteúdo exato. Provas canônicas acompanham transações e clones;
+recovery não executa avaliações novas. Custos desconhecidos ficam null.
+Três repetições são piloto sem significância estatística; testes com CLI falsa
+não demonstram melhora de modelo real. Ver o
+[procedimento E7/E8](skills/memory/references/dreaming.md) e os
+[limites cooperativos da publicação](skills/memory/references/permissoes.md).
+
+### Preparação do piloto manual
+
+`dream pilot-plan` verifica as entradas e retorna um plano revisável sem criar
+execuções/locks, chamar o CLI ou inspecionar chaves. Selecione ID_DATADO e os
+limites do exemplo antes de usar:
+
+```bash
+bash hooks/dream pilot-plan --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --max-budget-usd 1 --evaluation-model ID_DATADO --evaluation-budget-usd 1
+```
+
+O plano mostra distribuição/base/corpus, limites separados de geração e
+avaliação e bloqueios de qualificação. Os valores são limites solicitados,
+sem garantia de cobrança. Não executa nem autoriza os passos apresentados.
+Compatibilidade do CLI permanece não verificada; alvos e fontes reais precisam
+ser selecionados explicitamente. E9 continua dependendo de piloto real aceito.
+
+### Dreaming com Codex — experimental
+
+O ramo `--provider codex` usa protocolo v2 e mantém Claude/offline v1.
+Requer Node.js sem pacotes externos; a prova local usou codex-cli
+0.169.0-alpha.11.1 no Windows e Nodev24.22.2.
+
+```bash
+bash hooks/dream pilot-plan --provider codex --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --model MODEL_ID --evaluation-model MODEL_ID --codex-bin CODEX_BIN
+```
+
+Selecione MODEL_ID/CODEX_BIN. O plano não executa modelos; custos desconhecidos
+ficam null. Execução futura exige home isolado, recibo de capacidade, modelo,
+opt-in e reconhecimento do custo desconhecido. O perfil controla ferramentas
+por catálogo/config e foi testado no binário real contra servidor local falso,
+sem inferência. Configuração gerenciada ou home incompatível causam recusa.
+Não há limite USD implementado pelo Codex, modelo efetivo comprovado ou
+autenticação real validada. Comparação v2 é experimental e não publica memória.
+Isso não comprova integração de todos os hooks/skills no harness Codex.
+Detalhes e recuperação na [referência Dreaming](skills/memory/references/dreaming.md).
+
+### Revisão local de uma conversa
+
+`session-review prepare` gera uma prévia local a partir de snapshot Codex,
+manifesto e seletores explícitos. Aceita até oito trechos de 4.000 bytes UTF-8,
+preservando linhas originais e hashes. A prévia em `.audora/session-review/`
+exige revisão humana e permanece inconclusiva para generalização. O preparo
+preserva a memória canônica e não chama modelos. O [procedimento de seleção e revisão](skills/memory/references/session-review.md)
+traz o comando completo e o formato das entradas. E6/E7 mantêm seus contratos.
+
+### Controles de acesso por escopo (E5)
+
+Ler o [procedimento de permissões](skills/memory/references/permissoes.md) antes
+da ativação explícita. `templates/memory-policy.json` é JSON Schema, não uma
+instância de política para copiar. Uma instância do projeto pode atribuir nós
+ao agente e deixar curador/revisor sem escopo de escrita canônica:
+
+```json
+{"schema_version":1,"mode":"managed-cooperative","principals":{"agente_a":{"role":"agent","nodes":["docs/audora/memory/exemplo.md"]},"curador":{"role":"curator","nodes":[]},"revisor":{"role":"reviewer","nodes":[]}}}
+```
+
+O operador seleciona essa política fora do projeto e ativa com
+`policy-enable --policy-file EXTERNAL --acknowledge-cooperative`. Memória
+compartilhada é somente leitura para agentes; edição de nó atribuído usa o
+principal declarado. Scratch/propostas ficam no namespace do dono declarado,
+com conflito de hash. Claims não são identidades autenticadas. Uma âncora de
+ativação durável impede que arquivos de política ausentes reabram o modo E4 livre.
+
+```bash
+bash hooks/memory-store policy --root .
+bash hooks/doctor boundary --root .
+bash hooks/cleanup managed-plan --root . --request .audora/cleanup-request.json
+```
+
+`prepare --no-recover` retorna base, hash de política e digest de request exatos.
+Após revisar conteúdo/diff, um operador externo fornece aprovação desses valores
+para `operator-publish --approval-file EXTERNAL`. Texto de aprovação embutido em
+memória, corpus ou proposta não concede acesso. Alteração de política e rollback
+têm vínculos próprios; aprovação obsoleta é recusada antes de intent ou escrita.
+Arquivos de aprovação e flags de principal continuam declarações não verificadas.
+
+O revisor dedicado declara só Read/Grep/Glob, sem shell ou publicador; a sessão
+autora fornece provas de execução. Fallback genérico e carregamento do harness
+não são isolamento verificado. `doctor boundary` só lê, não roda probe mutante
+e retorna degradado/não verificado, sem anunciar sandbox obrigatório. Os testes
+demonstram recusa cooperativa e bypass por shell em fixture. Isolamento obrigatório
+exige identidade, sandbox ou serviço externo.
+
+Limpeza gerenciada delega mudanças canônicas ao gateway transacional, sem Git
+ou restauração cega sobre edições concorrentes. Artefatos efêmeros são recusados
+nesse caminho. Sem árvore gerenciada, a limpeza legada mantém seu contrato Git
+e exige autorização correspondente. Política ou configuração de harness não
+são ativadas automaticamente.

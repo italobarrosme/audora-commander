@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:audora:memory-transaction:1",
+  "title": "Intent imutável de memória, com bytes recuperáveis em blobs separados",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "transaction_id", "parent_revision", "operation", "rollback_of", "before", "after", "provenance"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "memory-transaction"},
+    "transaction_id": {"$ref": "#/$defs/hash"},
+    "parent_revision": {"$ref": "#/$defs/hashOrNull"},
+    "operation": {"enum": ["init", "change", "rollback"]},
+    "rollback_of": {"$ref": "#/$defs/hashOrNull"},
+    "before": {"$ref": "#/$defs/fileMap"},
+    "after": {"$ref": "#/$defs/fileMap"},
+    "authorization": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "policy_sha256", "principal", "operation", "request_digest", "approval_sha256", "trust", "verified"],
+      "properties": {
+        "schema_version": {"const": 1}, "policy_sha256": {"$ref": "#/$defs/hash"},
+        "principal": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+        "operation": {"enum": ["change", "publish", "publish-proposal", "rollback"]},
+        "request_digest": {"$ref": "#/$defs/hash"}, "approval_sha256": {"$ref": "#/$defs/hashOrNull"},
+        "trust": {"enum": ["assigned-node", "operator-supplied-unverified"]}, "verified": {"const": false},
+        "qualification": {"$ref": "#/$defs/qualification"}
+      },
+      "$comment": "Opcional para registros legados; obrigatório no runtime após a revisão de ativação da política. Source e principal são declarações, nunca identidade autenticada."
+    },
+    "provenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["actor", "session", "approval", "mode"],
+      "properties": {
+        "actor": {"const": "unknown"}, "session": {"const": "unknown"},
+        "approval": {"const": "unknown"}, "mode": {"const": "managed-cooperative"}
+      }
+    }
+  },
+  "$defs": {
+    "qualification": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "proposal_sha256", "evaluation_sha256"],
+      "properties": {"schema_version": {"const": 1}, "proposal_sha256": {"$ref": "#/$defs/hash"}, "evaluation_sha256": {"$ref": "#/$defs/hash"}},
+      "$comment": "Presente exclusivamente em publish-proposal. Referências imutáveis em qualifications/proposals e evaluations; aprovação original em qualifications/approvals pelo authorization.approval_sha256. O runtime revalida todos os comprovantes no ledger e na recuperação. Contêm proposta/textos brutos e proof da avaliação, não são dados secretos sanitizados."
+    },
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "hashOrNull": {"oneOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+    "path": {
+      "type": "string", "maxLength": 256,
+      "$comment": "Runtime exige unicidade por Unicode casefold na união dos alvos antes/depois/solicitados, em todos os sistemas; aliases e rename só de caixa na mesma transação são recusados antes da publicação.",
+      "pattern": "^(?:(?:MEMORY|PRD|CHANGELOG)\\.md|docs/audora/(?:aprendizados|decisoes-vivas)\\.md|docs/audora/(?:memory|arquivo)/[^/\\\\:]+\\.md)$"
+    },
+    "fileMap": {
+      "type": "object", "maxProperties": 5000,
+      "propertyNames": {"$ref": "#/$defs/path"},
+      "additionalProperties": {"$ref": "#/$defs/hash"}
+    },
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "base_revision", "changes"],
+      "properties": {
+        "schema_version": {"const": 1}, "base_revision": {"$ref": "#/$defs/hash"},
+        "changes": {
+          "type": "array", "minItems": 1, "maxItems": 128,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["path", "content_base64"],
+            "properties": {
+              "path": {"$ref": "#/$defs/path"},
+              "content_base64": {"oneOf": [{"type": "null"}, {"type": "string", "maxLength": 1398104, "contentEncoding": "base64"}]}
+            }
+          }
+        }
+      }
+    },
+    "commit": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "transaction_id", "status"],
+      "properties": {"schema_version": {"const": 1}, "transaction_id": {"$ref": "#/$defs/hash"}, "status": {"const": "committed"}}
+    },
+    "store": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "kind", "mode", "scope", "backup_format"],
+      "dependentRequired": {"policy_anchor": ["policy_state"], "policy_state": ["policy_anchor"]},
+      "properties": {
+        "schema_version": {"const": 1}, "kind": {"const": "memory-store"},
+        "mode": {"const": "managed-cooperative"}, "scope": {"const": "canonical-markdown-v1"},
+        "backup_format": {"const": "raw-plaintext"},
+        "policy_state": {"enum": ["pending", "enabled"]},
+        "policy_anchor": {
+          "type": "object", "additionalProperties": false,
+          "required": ["activation_revision", "genesis_receipt"],
+          "properties": {"activation_revision": {"$ref": "#/$defs/hash"}, "genesis_receipt": {"$ref": "#/$defs/hash"}}
+        }
+      }
+    }
+  },
+  "$comment": "SHA256 do JSON canônico sem transaction_id identifica o intent. Runtime também valida cadeia única, before igual ao after pai, blobs exatos, commit markers, limites cumulativos e memória v1. Ausência é exclusão da chave no mapa; content_base64 null solicita remoção. store.json é opt-in explícito, não autorização autenticada. Blobs preservam texto bruto versionável, não são sanitizados ou cifrados. Locks só coordenam clientes do gateway; não há garantia contra falha física de energia ou fsync de diretórios."
+}

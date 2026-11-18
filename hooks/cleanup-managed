@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Limpeza gerenciada: somente request canônico e gateway; nunca Git ou rollback próprio.
+AUDORA_CLEANUP_GATEWAY="$(cd "$(dirname "$0")" && pwd)/memory-store"
+export AUDORA_CLEANUP_GATEWAY
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MCwd -MFile::Spec -MFile::Basename -MFcntl -e 1 >/dev/null 2>&1; then
+  printf '%s\n' '{"schema_version":1,"error":"runtime_unavailable"}'
+  exit 3
+fi
+exec perl -MJSON::PP -MCwd=abs_path,getcwd -MFile::Spec -MFile::Basename=dirname -MFcntl=O_RDONLY - "$@" <<'PERL'
+use strict; use warnings;
+binmode STDOUT;
+my $json=JSON::PP->new->canonical->utf8;
+sub fail { print $json->encode({schema_version=>1,error=>$_[1],mode=>'managed-cooperative',enforcement=>'unverified'}),"\n";exit $_[0] }
+sub str {defined($_[0])&&!ref($_[0])&&$json->encode($_[0])=~/\A"/}
+sub keys_are {my($v,@k)=@_;ref($v) eq 'HASH'&&join(',',sort keys %$v) eq join(',',sort @k)}
+my $mode=shift(@ARGV)//'';
+$mode=~/\A(?:managed-plan|managed-apply)\z/ or fail(2,'usage');
+my($root_arg,$request,$approval)=('.',undef,undef);my %seen;
+while(@ARGV){my $o=shift @ARGV;$o=~/\A--(?:root|request|approval-file)\z/&&@ARGV&&!$seen{$o}++ or fail(2,'usage');my $v=shift @ARGV;
+ if($o eq '--root'){$root_arg=$v}elsif($o eq '--request'){$request=$v}else{$approval=$v}
+}
+defined($request)&&length($request)&&(($mode eq 'managed-apply')?defined($approval)&&length($approval):!defined($approval)) or fail(2,'usage');
+my $root=abs_path($root_arg);defined($root)&&-d $root or fail(3,'invalid_root');
+my $windows=$^O=~/\A(?:MSWin32|msys|cygwin)\z/i;
+sub slash {my $p=$_[0];$p=~s{\\}{/}g;$p=~s{^/([A-Za-z])/}{$1:/} if $windows;$p=lc($p) if $windows;return $p}
+sub selected_file {
+ my($p)=@_;$p!~/[\x00-\x1f\x7f]/&&$p!~m{(?:^|[\\/])\.\.(?:[\\/]|$)} or fail(3,'unsafe_input');$p=~s{\\}{/}g;
+ $p=~s{^([A-Za-z]):/}{'/'.lc($1).'/'}e if $windows;
+ if($windows&&$p=~m{^/tmp(?:/|$)}){my $t=abs_path('/tmp');defined($t) or fail(3,'unsafe_input');$p=~s{^/tmp}{$t}}
+ my $native=$windows?eval {Cygwin::posix_to_win_path('/tmp',1)}:undef;
+ if(defined($native)){my $alias=$native;$alias=~s{\\}{/}g;$alias=~s{^([A-Za-z]):/}{'/'.lc($1).'/'}e;my $real=abs_path($alias);my $mount=abs_path('/tmp');
+  if(defined($real)&&defined($mount)&&slash($real) eq slash($mount)&&(slash($p) eq slash($alias)||index(slash($p),slash($alias).'/')==0)){$p=$real.substr($p,length($alias))}
+ }
+ $p=File::Spec->canonpath(File::Spec->file_name_is_absolute($p)?$p:File::Spec->catfile(getcwd(),$p));
+ my @chain;my $at=$p;while(1){unshift @chain,$at;my $up=dirname($at);last if $up eq $at;$at=$up}
+ for my $part(@chain){my @s=lstat($part);@s&&!-l _ or fail(3,'unsafe_input');my $actual=abs_path($part);defined($actual)&&slash($actual) eq slash($part) or fail(3,'unsafe_input')}
+ -f $p or fail(3,'input_not_regular');return $p;
+}
+my $source=selected_file($request);my @before=lstat($source);$before[7]<=4194304 or fail(2,'request_too_large');
+sysopen(my $fh,$source,O_RDONLY) or fail(3,'input_unavailable');binmode $fh;my @opened=stat($fh);$opened[0]==$before[0]&&$opened[1]==$before[1] or fail(3,'changed_input');
+my $raw='';while(1){my $n=read($fh,my $chunk,65536);defined($n) or fail(3,'input_unavailable');last unless $n;$raw.=$chunk;length($raw)<=4194304 or fail(2,'request_too_large')}
+my @after=stat($fh);close($fh) or fail(3,'input_unavailable');my @named=lstat($source);@named&&$after[7]==$opened[7]&&$after[9]==$opened[9]&&$named[0]==$opened[0]&&$named[1]==$opened[1] or fail(3,'changed_input');
+my $q=eval {$json->decode($raw)};
+keys_are($q,qw(schema_version base_revision changes))&&$json->encode($q->{schema_version}) eq '1'&&str($q->{base_revision})&&$q->{base_revision}=~/\A[0-9a-f]{64}\z/&&ref($q->{changes}) eq 'ARRAY'&&@{$q->{changes}}&&@{$q->{changes}}<=128 or fail(2,'invalid_request');
+my %paths;
+for my $change(@{$q->{changes}}){
+ keys_are($change,qw(path content_base64))&&str($change->{path})&&!$paths{$change->{path}}++&&(!defined($change->{content_base64})||str($change->{content_base64})) or fail(2,'invalid_request');
+ my $p=$change->{path};
+ $p=~m{\A(?:(?:MEMORY|PRD|CHANGELOG)\.md|docs/audora/(?:aprendizados|decisoes-vivas)\.md|docs/audora/(?:memory|arquivo)/[\pL\pN][\pL\pN\pM._-]{0,127}\.md)\z}u or fail(2,'unsupported_target');
+}
+my $gateway=$ENV{AUDORA_CLEANUP_GATEWAY};defined($gateway)&&-f $gateway or fail(3,'managed_runtime_unavailable');
+my @args=('bash',$gateway,$mode eq 'managed-plan'?'prepare':'operator-publish','--root',$root,'--request',$source);
+if($mode eq 'managed-plan'){push @args,'--no-recover'}else{push @args,('--approval-file',selected_file($approval))}
+exec @args or fail(3,'managed_runtime_unavailable');
+PERL

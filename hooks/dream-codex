@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Somente o ramo Codex precisa de Node; Claude/offline continuam independentes.
+set -uo pipefail
+command -v node >/dev/null 2>&1 || { echo 'dream-codex: Node.js ausente' >&2; exit 3; }
+adapter_dir="$(cd "$(dirname "$0")" && pwd)"
+exec node "$adapter_dir/dream-codex.mjs" "$@"

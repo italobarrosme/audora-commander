@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://audora.local/schemas/trace-manifest-schema.json",
+  "title": "Corpus local reconstruído de fontes explicitamente selecionadas",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "manifest", "events", "usage_records", "anomalies"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "manifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "project_id", "project_root_id", "harness", "adapter_version", "policy_version", "sources", "counts", "coverage"],
+      "properties": {
+        "mode": {"const": "rebuild-selected"},
+        "project_id": {"$ref": "trace-event-schema.json#/$defs/digest"},
+        "project_root_id": {"$ref": "trace-event-schema.json#/$defs/digest"},
+        "harness": {"enum": ["claude", "codex"]},
+        "adapter_version": {"const": "1.0.0"},
+        "policy_version": {"const": 1},
+        "sources": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["source_id", "sha256", "bytes", "lines", "accepted_lines", "unknown_lines", "deferred_tail"],
+            "properties": {
+              "source_id": {"$ref": "trace-event-schema.json#/$defs/digest"},
+              "sha256": {"$ref": "trace-event-schema.json#/$defs/digest"},
+              "bytes": {"type": "integer", "minimum": 0, "maximum": 16777216},
+              "lines": {"type": "integer", "minimum": 0, "maximum": 100000},
+              "accepted_lines": {"type": "integer", "minimum": 0},
+              "unknown_lines": {"type": "integer", "minimum": 0},
+              "deferred_tail": {"enum": [0, 1]}
+            }
+          }
+        },
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["tool_calls", "usage_records", "known_root_sessions", "anomalies"],
+          "properties": {
+            "tool_calls": {"type": "integer", "minimum": 0},
+            "usage_records": {"type": "integer", "minimum": 0},
+            "known_root_sessions": {"type": "integer", "minimum": 0},
+            "anomalies": {"type": "integer", "minimum": 0}
+          }
+        },
+        "coverage": {
+          "type": "object", "additionalProperties": false,
+          "required": ["source_count", "lines", "unknown_lines", "deferred_tails", "complete", "gaps"],
+          "properties": {
+            "source_count": {"type": "integer", "minimum": 1, "maximum": 32},
+            "lines": {"type": "integer", "minimum": 0, "maximum": 100000},
+            "unknown_lines": {"type": "integer", "minimum": 0},
+            "deferred_tails": {"type": "integer", "minimum": 0, "maximum": 32},
+            "complete": {"const": false},
+            "gaps": {
+              "type": "array", "maxItems": 10000,
+              "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["code", "source_id", "line"],
+                "properties": {
+                  "code": {"enum": ["missing_session", "missing_call_id", "missing_root_session", "usage_identity_unknown", "missing_project", "partial_tail", "unknown_event", "orphan_result"]},
+                  "source_id": {"$ref": "trace-event-schema.json#/$defs/digest"},
+                  "line": {"type": "integer", "minimum": 1, "maximum": 100000}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "events": {"type": "array", "items": {"$ref": "trace-event-schema.json"}},
+    "usage_records": {"type": "array", "items": {"$ref": "trace-event-schema.json#/$defs/usage"}},
+    "anomalies": {"type": "array", "maxItems": 10000, "items": {"$ref": "trace-event-schema.json#/$defs/anomaly"}}
+  }
+}

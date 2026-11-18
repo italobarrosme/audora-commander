@@ -4,6 +4,8 @@
 > O roteador (`../SKILL.md`) segue valendo: Lei de Ferro, schema e regra de
 > leitura seletiva não se repetem aqui.
 
+Proveniência opt-in já ativada: ler `proveniencia.md` ANTES de editar.
+
 1. Validar contra `no-template.md` ANTES de escrever: frontmatter completo
    (id, estado, origem, depende-de, arquivos, keywords, resumo,
    atualizado-em), estado no enum (`planned | in-progress | blocked |

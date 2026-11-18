@@ -8,8 +8,10 @@ PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); }
 ko()   { FAIL=$((FAIL+1)); echo "  FAIL: $1" >&2; }
 assert_eq()       { [ "$1" = "$2" ] && ok || ko "$3 — esperado '$1', obtido '$2'"; }
-assert_contains() { printf '%s' "$1" | grep -qF -- "$2" && ok || ko "$3 — não contém '$2'"; }
-assert_not_contains() { printf '%s' "$1" | grep -qF -- "$2" && ko "$3 — contém '$2'" || ok; }
+# O trecho entre aspas é literal, inclusive emoji, newline e metacaracteres.
+# Evita o falso negativo do grep 3.0/Windows com caracteres fora do BMP.
+assert_contains() { [[ "$1" == *"$2"* ]] && ok || ko "$3 — não contém '$2'"; }
+assert_not_contains() { if [[ "$1" == *"$2"* ]]; then ko "$3 — contém '$2'"; else ok; fi; }
 assert_empty()    { [ -z "$1" ] && ok || ko "$2 — esperado vazio, obtido: $1"; }
 assert_file()     { [ -f "$1" ] && ok || ko "$2 — arquivo ausente: $1"; }
 assert_no_file()  { [ -e "$1" ] && ko "$2 — ainda existe: $1" || ok; }

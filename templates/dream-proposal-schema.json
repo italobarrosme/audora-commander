@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://audora.local/schemas/dream-proposal-schema.json",
+  "title":"Proposta operacional com diff, sem ferramenta publicadora",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","id","run_id","finding","base_revision","target","before_sha256","after_sha256","before","after","diff","review","status","human_approval_required","publication","trust"],
+  "properties":{
+    "schema_version":{"const":1},"id":{"$ref":"dream-finding-schema.json#/$defs/hash"},"run_id":{"$ref":"dream-finding-schema.json#/$defs/hash"},
+    "finding":{"$ref":"dream-finding-schema.json"},"base_revision":{"$ref":"dream-finding-schema.json#/$defs/hash"},
+    "target":{"type":"string","maxLength":256},"before_sha256":{"oneOf":[{"type":"null"},{"$ref":"dream-finding-schema.json#/$defs/hash"}]},"after_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},
+    "before":{"type":"string","maxLength":65536},"after":{"type":"string","maxLength":65536},"diff":{"type":"string","maxLength":524288},
+    "review":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/review"}]},
+    "status":{"enum":["candidate","rejected","inconclusive","conflict"]},
+    "human_approval_required":{"const":true},"publication":{"const":"unsupported"},"trust":{"const":"untrusted-model-proposal"}
+  },
+  "$defs":{"review":{"type":"object","additionalProperties":false,"required":["verdict","reason"],"properties":{"verdict":{"enum":["accept","reject","inconclusive"]},"reason":{"type":"string","maxLength":2048}}}},
+  "$comment":"ID é SHA256 do objeto final sem id, inclusive status conflict. Accept do revisor é candidato à decisão humana, não aprovação de publicação. Nenhum campo patch é executado pelo CLI."
+}

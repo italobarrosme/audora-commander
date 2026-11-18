@@ -13,4 +13,5 @@ Formato: `- AAAA-MM-DD | <no-de-origem> | <decisão em 1 frase>`
    fica no nó arquivado.
 2. Decisão superada NUNCA é apagada: anexar à linha
    `[invalidado-em: AAAA-MM-DD] [substituido-por: <ref>]`.
-3. Consulta: `grep -i '<termo>' docs/audora/decisoes-vivas.md`. -->
+3. Consulta: `bash "<raiz do plugin>/hooks/memory-query" search --source decisions --term "<termo>"`.
+   Exclui invalidados e limita a resposta; fallback só com CLI ausente (skill memory). -->

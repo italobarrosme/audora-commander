@@ -16,7 +16,7 @@ run_hook memory-guard "$ROOT/MEMORY.md";    assert_eq 0 "$code" "/9 memory-guard
 # memoria-integra/18 — MEMORY deste repo sem linha de aprendizado; todas em docs/audora/aprendizados.md
 APR='^- [0-9]{4}-[0-9]{2}-[0-9]{2} \| '
 assert_eq 0 "$(grep -cE "$APR" MEMORY.md)" "memoria-integra/18 MEMORY sem linha de aprendizado"
-assert_eq 'Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, só por grep — skill memory, registrar-aprendizado).' \
+assert_eq 'Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta seletiva — skill memory, carregar-contexto).' \
   "$(tr -d '\r' < MEMORY.md | awk '/^## Aprendizados/{on=1; next} on && /^## /{on=0} on && NF')" "memoria-integra/18 seção Aprendizados só com o ponteiro"
 antigas="$(git show 684abc9:MEMORY.md | tr -d '\r' | grep -E "$APR")"
 assert_eq 53 "$(printf '%s\n' "$antigas" | grep -c .)" "memoria-integra/18 base: 53 aprendizados no MEMORY de 684abc9"

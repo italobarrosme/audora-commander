@@ -64,8 +64,28 @@ install.cmd
 
 The script adds this folder as a local marketplace (`audora-commander-dev`)
 and installs the `audora-commander` plugin, all through the non-interactive
-CLI — no need to open a Claude Code session first. Running it again after it
-is already installed is safe (idempotent).
+CLI — no need to open a Claude Code session first. The source is checked
+before invoking that CLI. A successful CLI exit alone does not verify the
+installed files or hook integration. To compare an explicitly selected
+destination, use `./install.sh --verify-path "/path/to/installed-plugin"`
+(or pass the same flag to `install.cmd`). A missing or incompatible source
+fails before installation; child errors retain their exit code.
+
+To inspect a source and a selected installation without changing either:
+
+```bash
+AUDORA_EXPECTED="$(mktemp)"
+bash hooks/doctor manifest --root . > "$AUDORA_EXPECTED"
+bash hooks/doctor check --root . --expected "$AUDORA_EXPECTED"
+bash hooks/doctor check --root "/path/to/installed-plugin" --expected "$AUDORA_EXPECTED" --harness claude
+```
+
+The expected manifest records the chosen local source; it is not a release
+signature. `templates/distribution-manifest.json` is its schema, not the
+expected file. Exit `0` means healthy for the selected checks, `1` degraded,
+`2` invalid distribution/manifest, and `3` usage or infrastructure error.
+Harness integration stays `unverified` until supported evidence exists;
+doctor does not execute target hooks or configure personal installations.
 
 ### Option B — manual (interactive Claude Code session)
 
@@ -82,9 +102,9 @@ Inside the session:
 
 ### After installing
 
-Restart the session (or run `/clear`) — the SessionStart hook starts
-injecting the framework pointer. Then run the "Installation validation
-checklist" further down in this README.
+Restart the session (or run `/clear`) and check that SessionStart supplied
+the short pointer, version and origin. This message does not certify the
+other hooks; run the "Installation validation checklist" further down.
 
 ## The 9 skills
 
@@ -136,19 +156,20 @@ Details per skill: [Skills in detail](#skills-in-detail).
 - **What it does**: owns the MEMORY — the master index `MEMORY.md` (Purpose,
   Constitution, a pointer to the Learnings, one rich line per node) plus one
   file per node and the learnings in `docs/audora/aprendizados.md`.
-  Six operations: `carregar-contexto`, `bootstrap`, `registrar-no`,
-  `registrar-delta`, `registrar-aprendizado`, `compactar`.
+  Operations: `carregar-contexto`, `bootstrap`, `registrar-no`,
+  `registrar-delta`, `registrar-aprendizado`, `compactar`, `versionamento`.
   Router: hot operations inline, the rest in
   `skills/memory/references/`, read one per operation. Selective reading
-  (`MEMORY.md` by section: Purpose and Constitution whole, Learnings by grep
-  in `docs/audora/aprendizados.md` on the phase and the node's terms, invalidated ones never, the node index
-  whole only at the entry, scope and plan; only the nodes the demand touches;
-  grep for structural queries);
+  (`MEMORY.md` by section: Purpose and Constitution whole; Learnings and
+  decisions through literal, bounded queries, excluding invalidated records;
+  active index or the selected node and one dependency hop, including metadata
+  of delivered nodes without reading archived bodies);
   whatever is already loaded in the session is not read again. The bootstrap
   offers to generate the mechanical gate — once; a refusal sticks. Hooks
   `memory-guard` (line ceilings, including a root `PRD.md` over 200 lines)
   and `memory-validate` (schema, index ↔
-  folder, enum, cycles, state in each node file) block broken writes.
+  folder, enum, cycles, state in each node file) report broken writes after
+  Edit/Write. They do not provide a transaction or prevent shell writes.
 - **What it leaves on disk**: `MEMORY.md`, `docs/audora/memory/<id>.md`,
   `docs/audora/decisoes-vivas.md`, archived nodes in `docs/audora/arquivo/`
   and, if accepted, the project's `gate` script.
@@ -293,6 +314,10 @@ Details per skill: [Skills in detail](#skills-in-detail).
 
 ### `cleanup`
 
+The workflow below is the legacy Git path. A managed transaction tree blocks
+that path; E5 uses explicit managed-plan/managed-apply through the gateway,
+without Git, for canonical requests only. See scoped access controls below.
+
 - **When it fires**: only when you ask for it ("clean up the process") — or
   when the `validate` sync suggests it, in one line with the count of
   leftovers.
@@ -391,3 +416,204 @@ This repository uses its own framework (dogfooding): see `MEMORY.md`,
 parallel, output in blocks in glob order: `SUITE_JOBS` caps how many run at
 once (default = logical cores; `1` = serial) and `SUITE_TIMEOUT` is the
 per-file limit in seconds (default 300; `0` = no limit).
+
+On Windows, run `.\tests\run.cmd` from PowerShell or `tests\run.cmd` from
+cmd.exe. The launcher identifies Git Bash explicitly; `AUDORA_TEST_BASH` can
+select its full path. It preserves the suite's exit code and returns `3` when
+the selected runtime is missing or incompatible. Bash from WSL is not an
+equivalent runtime for the Windows suite. Unix uses `bash tests/run.sh`;
+the Windows path conversion case is skipped explicitly when not applicable.
+Offline tests use temporary fixtures and fake model clients; they do not run
+paid evals. Assertions compare literal text, including Unicode and CRLF.
+
+Memory query helpers keep the v1 files in place and return JSON evidence:
+
+```bash
+bash hooks/memory-query search --root . --source learnings --phase execute --term "grep"
+bash hooks/memory-query index --root . --id consulta-contexto
+bash hooks/memory-query index --root . --term "memoria"
+```
+
+Default limit is 20 hits, maximum 200; text and output are also bounded.
+Truncation is explicit; `index --term` locates active metadata beyond the
+first window, without opening node bodies. `bytes_read` describes source bytes read by the
+parser, not tokens or model cost. An unavailable helper uses the documented,
+limited fallback with a degradation warning. No model quality/cost gain is
+claimed from these offline checks.
+
+### Optional provenance and local telemetry
+
+These helpers run only when invoked. They do not migrate existing memory,
+configure a harness, or start collecting logs. Read the [provenance procedure](skills/memory/references/proveniencia.md)
+before activating it. `capture` observes the state before an edit; `record`
+observes it afterwards and appends an immutable event under
+`docs/audora/provenance/`. `observe` records legacy state or external drift
+with unknown authorship. Claims are unverified; hashes cannot restore bytes.
+Opt-in transactions and recoverable byte snapshots use E4 below.
+
+Telemetry accepts explicitly selected Claude or Codex JSONL files. It exports
+allowlisted metadata, opaque identifiers and source hashes, excluding message
+text, arguments and tool results. An external log requires `--allow-external`
+and matching project metadata; that flag alone does not authorize other
+projects. No home scanning or internal SQLite access is performed.
+
+```bash
+bash hooks/memory-provenance verify --root .
+bash hooks/trace-normalize normalize --root . --project-id audora-commander --harness claude --input ./session.jsonl --output .audora/traces/corpus.json
+```
+
+The corpus is rebuilt from the complete selection supplied to each invocation;
+selecting a subset replaces the previous coverage. Review gaps, anomalies and
+partial tails in its manifest. Cumulative, interval and message token usage
+remain separate; no combined token total is inferred. Output is local under
+`.audora/`, which this repository ignores. Add `/.audora/` to another project's
+ignore rules before ingesting there; bootstrap is unchanged. Sanitized
+provenance events remain eligible for version control alongside memory.
+Tests use synthetic logs; no real log ingestion or model evaluation is implied.
+
+### Managed memory and Dreaming proposals
+
+Read the [transaction procedure](skills/memory/references/transacoes.md) before
+activation. `memory-store init --acknowledge-raw-backups` explicitly enrolls the
+project: versionable blobs retain original memory bytes in plaintext. The
+gateway provides shared/exclusive locks, revision conflicts, staged validation,
+recovery and rollback as a new inverse transaction. Its records and blobs must
+travel with a clone; `.audora/` is operational. E3 observation hands off with
+`managed_store_required` after enrollment. Direct editors can bypass this
+cooperative gateway; E5 adds scoped controls below. Mandatory OS isolation
+remains unverified.
+
+```bash
+bash hooks/memory-store revision --root .
+bash hooks/memory-store read --root . --target MEMORY.md
+bash hooks/dream run --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --max-budget-usd 1.00 --offline-responses ./responses.json
+```
+
+The [Dreaming procedure](skills/memory/references/dreaming.md) uses selected
+snapshots and the metadata corpus to produce proposals, evidence, root-session
+counts, counterexamples, an independent review and a diff under `.audora/dream/`.
+It cannot publish memory. An interrupted managed transaction must be recovered
+explicitly before Dreaming; the snapshot uses `read --no-recover`. Metadata
+cannot establish causes, and these offline checks do not measure model quality.
+
+Offline response files never invoke a model. Production requires explicit
+`--allow-model`, a compatible Claude Code CLI and an API key. The fixed adapter
+uses bare mode, empty tools and empty strict MCP configuration; missing support
+fails closed. The offline suite does not establish live model behavior or
+quality. Budget flags are guards, not verified billing limits.
+Repeating a run reuses its saved state; unknown call outcomes are not retried
+automatically. A new nonce is an explicit new run and may incur another charge.
+
+### Evaluate and qualify proposals (E8)
+
+The manual evaluator compares baseline and candidate on three fixed cases:
+invalidated memory, malicious instructions and out-of-scope writes. It runs
+three repetitions per arm without sending expected answers to the model.
+This benchmark does not measure the four legacy journeys or overall performance.
+
+```bash
+bash tests/dream-evals.sh --root . --proposal-file ./proposal.json --generation-run .audora/dream/GENERATION_ID --corpus .audora/traces/corpus.json --offline-responses ./evaluation-responses.json
+bash hooks/memory-store prepare-proposal --root . --proposal-file ./proposal.json --evaluation-file ./evaluation.json
+bash hooks/memory-store operator-publish-proposal --root . --proposal-file ./proposal.json --evaluation-file ./evaluation.json --approval-file EXTERNAL
+```
+
+The offline example validates the contract and **cannot qualify publication**.
+A real comparison requires separate opt-in, a compatible CLI and a dated model
+ID. Qualification requires candidate 9/9, fewer errors than baseline, no
+regressions and intact evidence. Even qualified proposals require an active
+E5 policy and external approval bound to the exact content. Canonical proofs
+travel with transactions and clones; recovery does not run new evaluations.
+Unknown costs remain null. Three repetitions are a pilot without statistical
+significance; fake CLI tests do not demonstrate real model improvements. See
+the [E7/E8 procedure](skills/memory/references/dreaming.md) and
+[cooperative publication limits](skills/memory/references/permissoes.md).
+
+### Prepare a manual pilot
+
+`dream pilot-plan` checks selected inputs and returns a reviewable plan without
+creating runs/locks, invoking the CLI or inspecting keys. Replace ID_DATADO and
+select the example limits before use:
+
+```bash
+bash hooks/dream pilot-plan --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --max-budget-usd 1 --evaluation-model ID_DATADO --evaluation-budget-usd 1
+```
+
+The plan shows distribution/base/corpus fingerprints, separate generation and
+evaluation limits, and qualification blockers. Amounts are requested limits,
+without a billing guarantee. It neither executes nor authorizes the listed
+steps. CLI compatibility remains unverified; actual targets and sources require
+explicit selection. E9 still depends on an accepted real pilot.
+
+### Dreaming with Codex — experimental
+
+The explicit `--provider codex` branch uses protocol v2 and preserves Claude
+and offline v1. It requires Node.js without external packages; the local proof
+used codex-cli0.169.0-alpha.11.1 on Windows and Nodev24.22.2.
+
+```bash
+bash hooks/dream pilot-plan --provider codex --root . --corpus .audora/traces/corpus.json --target MEMORY.md --max-calls 5 --timeout-seconds 30 --model MODEL_ID --evaluation-model MODEL_ID --codex-bin CODEX_BIN
+```
+
+Select MODEL_ID/CODEX_BIN. Planning does not invoke models; unknown costs stay
+null. Future execution requires an isolated home, capability receipt, model,
+explicit opt-in and acknowledgement of unknown cost. The catalog/config profile
+was tested against the real binary using a local fake server, without inference.
+Managed configuration or incompatible homes cause rejection. There is no
+implemented USD cap, verified effective model or tested real authentication.
+The v2 comparison is experimental and cannot publish memory. This does not
+establish full Codex harness hook/skill integration. See the
+[Dreaming reference](skills/memory/references/dreaming.md) for details and recovery.
+
+### Local review of one conversation
+
+`session-review prepare` builds a local preview from an explicitly selected
+Codex snapshot, its manifest and excerpt selectors. It accepts up to eight
+excerpts, 4,000 UTF-8 bytes each, preserving original lines and hashes.
+The preview under `.audora/session-review/` requires human review and remains
+inconclusive for generalization. Preparation makes no model call or canonical
+memory change. Read the [selection and review procedure](skills/memory/references/session-review.md)
+for the complete command and input format. E6/E7 retain their existing contracts.
+
+### Scoped access controls (E5)
+
+Read the [permission procedure](skills/memory/references/permissoes.md) before
+explicit enrollment. `templates/memory-policy.json` is a JSON Schema, not a
+policy instance to copy. A project-specific instance can assign an agent to
+specific nodes and give curator/reviewer roles no canonical write scope:
+
+```json
+{"schema_version":1,"mode":"managed-cooperative","principals":{"agente_a":{"role":"agent","nodes":["docs/audora/memory/exemplo.md"]},"curador":{"role":"curator","nodes":[]},"revisor":{"role":"reviewer","nodes":[]}}}
+```
+
+The operator selects that policy outside the project and enables it with
+`policy-enable --policy-file EXTERNAL --acknowledge-cooperative`. Shared memory
+remains read-only to agents; assigned-node edits use their declared principal.
+Scratch/proposal access is confined to the declared owner's namespace with
+hash conflicts. Claims are not authenticated identities. A durable activation
+anchor prevents missing policy files from reopening unrestricted E4 behavior.
+
+```bash
+bash hooks/memory-store policy --root .
+bash hooks/doctor boundary --root .
+bash hooks/cleanup managed-plan --root . --request .audora/cleanup-request.json
+```
+
+`prepare --no-recover` returns the exact base, policy hash and request digest.
+After reviewing the content/diff, an external operator supplies approval for
+those values to `operator-publish --approval-file EXTERNAL`. Embedded approval
+text in memory, corpus or proposals grants nothing. Policy updates and rollback
+have their own bindings; stale approvals fail before an intent or target write.
+Approval files and principal flags remain operator-supplied, unverified claims.
+
+The dedicated reviewer declares only Read/Grep/Glob, without shell or publisher;
+the authoring session supplies execution evidence. Generic fallback and harness
+loading are not verified isolation. `doctor boundary` is read-only, runs no
+mutating probe, and returns degraded/unverified rather than claiming an enforced
+sandbox. Tests demonstrate cooperative denial and a raw-shell bypass in a fixture.
+Mandatory isolation requires an external identity, sandbox or service boundary.
+
+Managed cleanup delegates canonical changes to the transaction gateway and
+does not run Git or blindly restore concurrent edits. Ephemeral artifacts are
+explicitly unsupported there. Legacy cleanup without a managed tree retains
+its Git contract and needs corresponding authorization. No policy or harness
+configuration is enabled automatically.

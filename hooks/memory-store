@@ -1,0 +1,434 @@
+#!/usr/bin/env bash
+# Gateway opt-in de memória. Locks cooperativos, sem sandbox ou Git.
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MDigest::SHA -MMIME::Base64 -MEncode -MCwd -MFcntl -MIO::Handle -MTime::HiRes -Mfeature=fc -e 1 >/dev/null 2>&1; then
+  printf '%s\n' '{"schema_version":1,"error":"runtime_unavailable"}'; exit 3
+fi
+store_library="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dream-publication-lib.pl"
+exec perl -MJSON::PP -MDigest::SHA=sha256_hex -MMIME::Base64=encode_base64,decode_base64 -MEncode=decode,encode,FB_CROAK,LEAVE_SRC -MCwd=abs_path -MFcntl=:DEFAULT,:flock -MIO::Handle -MFile::Spec -MFile::Basename=dirname -MTime::HiRes=time,sleep -MPOSIX - "$store_library" "$@" <<'PERL'
+use strict; use warnings; use utf8; use feature 'fc';
+binmode STDOUT;
+my $j=JSON::PP->new->utf8->canonical;
+sub emit { print $j->encode($_[0]),"\n"; exit $_[1] }
+sub fail { emit({schema_version=>1,error=>$_[1],mode=>'managed-cooperative'},$_[0]) }
+sub same { $j->encode($_[0]) eq $j->encode($_[1]) }
+sub str { defined($_[0]) && !ref($_[0]) && $j->encode($_[0]) =~ /\A"/ }
+sub keys_are {my($v,@k)=@_;ref($v) eq 'HASH' && join(',',sort keys %$v) eq join(',',sort @k)}
+sub digest {str($_[0]) && $_[0] =~ /\A[0-9a-f]{64}\z/}
+sub sha {defined($_[0])?sha256_hex($_[0]):undef}
+sub target {
+  my($p)=@_;return 0 unless str($p) && length($p)<=256;
+  return 1 if $p =~ /\A(?:MEMORY|PRD|CHANGELOG)\.md\z/;
+  return 1 if $p =~ m{\Adocs/audora/(?:aprendizados|decisoes-vivas)\.md\z};
+  return $p =~ m{\Adocs/audora/(?:memory|arquivo)/[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,127}\.md\z}u ? 1:0;
+}
+# Uma mesma grafia pode aparecer no antes/depois; grafias caseless diferentes
+# nunca representam dois alvos, mesmo em filesystem que distingue caixa.
+sub caseless_unique {
+  my %names;for my $p(@_){my $fold=fc($p);return 0 if exists($names{$fold}) && $names{$fold} ne $p;$names{$fold}=$p}return 1;
+}
+sub text {my($s)=@_;my $d=eval {decode('UTF-8',$s,FB_CROAK|LEAVE_SRC)};defined($d) or fail(2,'invalid_utf8');$d}
+my $qualification_lib=shift @ARGV;
+my $cmd=shift(@ARGV)//'';
+$cmd =~ /\A(?:init|revision|read|transact|rollback|recover|policy-enable|policy-update|prepare-policy|policy|prepare|prepare-proposal|prepare-rollback|operator-publish|operator-publish-proposal|operator-rollback|publication-metrics|access-read|access-write)\z/ or fail(2,'usage');
+my($root_arg,$request,$base,$txid,$expected,$ack,$timeout,$point,$no_recover)=('.',undef,undef,undef,undef,0,5,undef,0);
+my($policy_file,$approval_file,$principal,$owner,$area,$name,$content64,$expected_sha,$cooperative)=(undef,undef,undef,undef,undef,undef,undef,undef,0);
+my($proposal_file,$evaluation_file);
+my(@selected,%opts);
+while(@ARGV){
+  my $o=shift @ARGV;
+  if($o eq '--acknowledge-raw-backups'){!$ack++ or fail(2,'usage');next}
+  if($o eq '--no-recover'){!$no_recover++ or fail(2,'usage');next}
+  if($o eq '--acknowledge-cooperative'){!$cooperative++ or fail(2,'usage');next}
+  @ARGV or fail(2,'usage');my $v=shift @ARGV;
+  $opts{$o}++ && $o ne '--target' and fail(2,'usage');
+  if($o eq '--root'){$root_arg=$v}
+  elsif($o eq '--request'){$request=$v}
+  elsif($o eq '--base'){$base=$v}
+  elsif($o eq '--transaction'){$txid=$v}
+  elsif($o eq '--expected'){$expected=$v}
+  elsif($o eq '--policy-file'){$policy_file=$v}
+  elsif($o eq '--approval-file'){$approval_file=$v}
+  elsif($o eq '--proposal-file'){$proposal_file=$v}
+  elsif($o eq '--evaluation-file'){$evaluation_file=$v}
+  elsif($o eq '--principal'){$principal=$v}
+  elsif($o eq '--owner'){$owner=$v}
+  elsif($o eq '--area'){$area=$v}
+  elsif($o eq '--name'){$name=$v}
+  elsif($o eq '--content-base64'){$content64=$v}
+  elsif($o eq '--expected-sha'){$expected_sha=$v}
+  elsif($o eq '--target'){push @selected,text($v)}
+  elsif($o eq '--lock-timeout'){$v =~ /\A(?:0|[1-9][0-9]?)\z/ && $v<=60 or fail(2,'usage');$timeout=0+$v}
+  elsif($o eq '--failpoint'){$point=$v}
+  else {fail(2,'usage')}
+}
+$ack && $cmd ne 'init' and fail(2,'usage');
+$no_recover && $cmd !~ /\A(?:read|prepare|prepare-proposal|prepare-rollback|prepare-policy|policy|publication-metrics|access-read)\z/ and fail(2,'usage');
+$no_recover=1 if $cmd eq 'policy' || $cmd eq 'prepare-proposal';
+$cmd eq 'init' && !$ack and fail(2,'raw_backups_ack_required');
+defined($request) != ($cmd =~ /\A(?:transact|prepare|operator-publish)\z/) and fail(2,'usage');
+defined($base) != ($cmd =~ /\A(?:rollback|prepare-rollback|operator-rollback)\z/) and fail(2,'usage');
+defined($txid) != ($cmd =~ /\A(?:rollback|prepare-rollback|operator-rollback)\z/) and fail(2,'usage');
+defined($policy_file) != ($cmd =~ /\A(?:policy-enable|policy-update|prepare-policy)\z/) and fail(2,'usage');
+defined($approval_file) != ($cmd =~ /\A(?:operator-publish|operator-publish-proposal|operator-rollback|policy-update)\z/) and fail(2,'usage');
+defined($proposal_file) != ($cmd =~ /\A(?:prepare-proposal|operator-publish-proposal)\z/) and fail(2,'usage');
+defined($evaluation_file) != ($cmd =~ /\A(?:prepare-proposal|operator-publish-proposal)\z/) and fail(2,'usage');
+$cooperative != ($cmd eq 'policy-enable') and fail(2,'cooperative_ack_required');
+defined($principal) && $cmd !~ /\A(?:transact|rollback|access-read|access-write)\z/ and fail(2,'usage');
+for($principal,$owner){!defined($_) || /\A[a-z][a-z0-9_-]{0,63}\z/ or fail(2,'invalid_principal')}
+if($cmd =~ /\Aaccess-/){defined($principal)&&defined($area)&&$area =~ /\A(?:scratch|proposals)\z/&&defined($name)&&$name =~ /\A[a-z][a-z0-9_-]{0,63}\z/ or fail(2,'usage');$owner//=$principal;
+  if($cmd eq 'access-write'){defined($content64)&&defined($expected_sha) or fail(2,'usage')}else{!defined($content64)&&!defined($expected_sha) or fail(2,'usage')}
+}else{!defined($owner)&&!defined($area)&&!defined($name)&&!defined($content64)&&!defined($expected_sha) or fail(2,'usage')}
+@selected && $cmd ne 'read' and fail(2,'usage');
+defined($expected) && ($cmd ne 'read' || !digest($expected)) and fail(2,'usage');
+if(defined($point)){($ENV{AUDORA_MEMORY_STORE_TESTING}//'') eq '1' && $point =~ /\A(?:prepared|apply:[1-9][0-9]*|applied|committed|policy-latched|policy-active|policy-staged)\z/ or fail(2,'usage');
+  $point !~ /\Apolicy-/ || (($point eq 'policy-staged' && $cmd eq 'policy-update') || ($point ne 'policy-staged' && $cmd eq 'policy-enable')) or fail(2,'usage')}
+my %unique;@selected<=5000 or fail(2,'limit');for(@selected){target($_) && !$unique{$_}++ or fail(2,'invalid_target')}
+caseless_unique(@selected) or fail(2,'case_alias');
+my $root=abs_path($root_arg);defined($root) && -d $root or fail(3,'invalid_root');
+my $windows=$^O =~ /\A(?:MSWin32|msys|cygwin)\z/i;
+sub equal_path {$windows?lc($_[0]) eq lc($_[1]):$_[0] eq $_[1]}
+sub safe {
+  my($rel,$make)=@_;my $p=$root;my @parts=split m{/},$rel;
+  for my $i(0..$#parts){
+    $p.='/'.encode('UTF-8',$parts[$i]);my @s=lstat($p);
+    if(!@s){$!{ENOENT} or fail(3,'path_unavailable');if($make && $i<$#parts){mkdir($p) or $!{EEXIST} or fail(3,'mkdir_failed');@s=lstat($p)}else{return $p.join('',map {'/'.encode('UTF-8',$_)} @parts[$i+1..$#parts])}}
+    !-l _ or fail(3,'unsafe_path');my $a=abs_path($p);defined($a) && equal_path($a,$p) or fail(3,'unsafe_path');
+    $i==$#parts || -d $p or fail(3,'path_not_directory');
+  }return $p;
+}
+sub read_raw {
+  my($p,$max,$missing)=@_;my @b=lstat($p);
+  if(!@b){return undef if $missing && $!{ENOENT};fail(3,'source_unavailable')}
+  -f _ && !-l _ or fail(3,'source_not_regular');$b[7]<=$max or fail(2,'byte_limit');
+  sysopen(my $f,$p,O_RDONLY) or fail(3,'source_unavailable');binmode $f;my @s=stat($f);
+  @s && $s[0]==$b[0] && $s[1]==$b[1] or fail(3,'changed_during_read');
+  my $bytes='';while(1){my $n=read($f,my $buf,65536);defined($n) or fail(3,'read_failed');last unless $n;$bytes.=$buf;length($bytes)<=$max or fail(2,'byte_limit')}
+  my @a=stat($f);close($f) or fail(3,'read_failed');my @named=lstat($p);
+  @a && @named && $a[7]==$s[7] && $a[9]==$s[9] && $named[0]==$s[0] && $named[1]==$s[1] or fail(3,'changed_during_read');return $bytes;
+}
+sub selected_file {
+  my($p)=@_;$p=~tr{\\}{/};$p=~s{\A([A-Za-z]):/}{'/'.lc($1).'/'}e if $windows;
+  $p=File::Spec->rel2abs($p);my $c=$p;
+  while(1){my @s=lstat($c);@s && !-l _ or fail(3,'unsafe_request');my $parent=dirname($c);last if $parent eq $c;$c=$parent}
+  return $p;
+}
+sub parse_json {my($raw)=@_;my $v=eval {$j->decode($raw)};defined($v) or fail(2,'invalid_json');$v}
+my $prefix='docs/audora/provenance/transactions';
+my $marker="$prefix/store.json";
+!-e safe("$prefix/access",0) || -e safe($marker,0) or fail(2,'policy_without_store');
+if(!-e safe($marker,0) && $cmd ne 'init'){fail(1,'not_managed')}
+# O lock é permanente: nunca apagar o arquivo depois de liberar o bloqueio.
+my $lockpath=safe('.audora/memory-store.lock',$no_recover?0:1);
+$no_recover && !-f $lockpath and fail(1,'lock_setup_required');
+sysopen(my $lock,$lockpath,$no_recover?O_RDONLY:(O_RDWR|O_CREAT),0600) or fail(3,'lock_unavailable');
+my @lockstat=stat($lock);my @lockname=lstat($lockpath);@lockstat && @lockname && $lockstat[0]==$lockname[0] && $lockstat[1]==$lockname[1] or fail(3,'unsafe_lock');
+sub acquire {my($mode)=@_;my $until=time+$timeout;while(!flock($lock,$mode|LOCK_NB)){time<$until or fail(1,'lock_timeout');sleep(0.02)}}
+my $write=$cmd =~ /\A(?:init|transact|rollback|recover|policy-enable|policy-update|operator-publish|operator-publish-proposal|operator-rollback|access-write)\z/;
+acquire($write?LOCK_EX:LOCK_SH);
+my $counter=0;
+sub durable_write {
+  my($rel,$bytes,$immutable)=@_;my $p=safe($rel,1);
+  if(-e $p && $immutable){same(read_raw($p,4194304,0),$bytes) or fail(2,'immutable_conflict');return}
+  my $tmp=safe('.audora/memory-store-tmp-'.$$."-".++$counter,1);
+  sysopen(my $f,$tmp,O_WRONLY|O_CREAT|O_EXCL,0600) or fail(3,'write_failed');binmode $f;
+  print {$f} $bytes or fail(3,'write_failed');$f->flush or fail(3,'flush_failed');$f->sync or fail(3,'sync_unavailable');close($f) or fail(3,'write_failed');
+  rename($tmp,$p) or fail(3,'rename_failed');
+}
+sub crash {defined($point) && $_[0] eq $point and POSIX::_exit(90)}
+sub inventory {
+  my %files;
+  for my $p(qw(MEMORY.md PRD.md CHANGELOG.md docs/audora/aprendizados.md docs/audora/decisoes-vivas.md)){
+    my $bytes=read_raw(safe($p,0),1048576,1);$files{$p}=$bytes if defined($bytes);
+  }
+  for my $dir(qw(docs/audora/memory docs/audora/arquivo)){
+    my $p=safe($dir,0);next unless -e $p;-d $p or fail(3,'path_not_directory');opendir(my $d,$p) or fail(3,'read_failed');my @names=sort readdir($d);closedir($d);
+    for my $name(@names){next if $name eq '.' || $name eq '..';my $n=text($name);next unless $n =~ /\.md\z/;my $rel="$dir/$n";target($rel) or fail(2,'invalid_target');$files{$rel}=read_raw(safe($rel,0),1048576,0)}
+  }
+  scalar(keys %files)<=5000 or fail(2,'file_limit');caseless_unique(keys %files) or fail(2,'case_alias');my $size=0;for(values %files){$size+=length($_);$size<=67108864 or fail(2,'byte_limit');text($_)}return \%files;
+}
+sub hash_map {my($files)=@_;return {map {$_=>sha256_hex($files->{$_})} keys %$files}}
+sub valid_map {my($m)=@_;return 0 unless ref($m) eq 'HASH' && keys(%$m)<=5000 && caseless_unique(keys %$m);for(keys %$m){target($_) && digest($m->{$_}) or return 0}1}
+sub validate_tree {
+  my($files)=@_;exists($files->{'MEMORY.md'}) or fail(2,'memory_schema');
+  my $mem=text($files->{'MEMORY.md'});$mem=~s/\r//g;$mem =~ /\Amemory-schema: 1\n/ or fail(2,'memory_schema');
+  for my $heading('Propósito','Constituição','Aprendizados','Índice de nós'){$mem =~ /^## \Q$heading\E(?: |$)/m or fail(2,'memory_sections')}
+  my($index)=$mem =~ /^## Índice de nós[^\n]*\n(.*?)(?=^## |\z)/ms;defined($index) or fail(2,'memory_sections');
+  my(%states,%edges);my $enum=qr/(?:planned|in-progress|blocked|delivered|discarded|hotfix-pending-record)/;
+  for my $line(split /\n/,$index){next unless $line =~ /^- /;my($id,$state)=$line =~ /^- ([^ |]+)\s*\|\s*([^|]+?)\s*\|/;defined($id) && !exists($states{$id}) && $state =~ /\A$enum\z/ or fail(2,'invalid_index');$states{$id}=$state}
+  for my $id(keys %states){if($states{$id} =~ /\A(?:in-progress|blocked)\z/){exists($files->{"docs/audora/memory/$id.md"}) or fail(2,'missing_node')}}
+  for my $p(keys %$files){next unless $p =~ m{\Adocs/audora/memory/(.+)\.md\z};my $id=$1;next if $id =~ /-historico\z/;exists($states{$id}) or fail(2,'orphan_node');
+    my $node=text($files->{$p});$node=~s/\r//g;my($fm)=$node =~ /\A---\n(.*?)^---(?:\n|\z)/ms;defined($fm) or fail(2,'invalid_node');
+    my($s)=$fm =~ /^estado:\s*([^\n]+?)\s*$/m;defined($s) && $s =~ /\A$enum\z/ && $s eq $states{$id} or fail(2,'node_state');
+    my($deps)=$fm =~ /^depende-de:\s*\[([^\]\n]*)\]\s*$/m;defined($deps) or fail(2,'node_dependencies');my @deps=split /,/,$deps;
+    for(@deps){s/^\s+|\s+$//g;next unless length;exists($states{$_}) or fail(2,'missing_dependency');push @{$edges{$id}},$_}
+  }
+  my(%seen,%active);my $dfs;$dfs=sub {my($id)=@_;$active{$id} and fail(2,'dependency_cycle');return if $seen{$id}++;$active{$id}=1;$dfs->($_) for @{$edges{$id}//[]};delete $active{$id}};$dfs->($_) for keys %states;
+}
+my(%records,%commits,@chain,$head,$pending,%current_map);
+my($policy,$policy_sha,$activation,$active_receipt,$access_marker,%policies,%policy_receipts,$access_exists,$store_policy_anchor,$store_policy_state);
+sub control_hash {sha256_hex($j->encode($_[0]))}
+sub external_control {
+  my($path)=@_;$path=~tr{\\}{/};$path=~s{\A([A-Za-z]):/}{'/'.lc($1).'/'}e if $windows;
+  if($windows && $path =~ m{\A/tmp(?:/|\z)}){my $tmp=abs_path('/tmp');defined($tmp) or fail(3,'unsafe_control');$path=~s{\A/tmp}{$tmp}}
+  my $native_temp=$windows?eval {Cygwin::posix_to_win_path('/tmp',1)}:undef;
+  if(defined($native_temp)){my $alias=$native_temp;$alias=~tr{\\}{/};$alias=~s{\A([A-Za-z]):/}{'/'.lc($1).'/'}e;my $physical=abs_path($alias);my $mount=abs_path('/tmp');
+    if(defined($physical)&&defined($mount)&&equal_path($physical,$mount)&&(equal_path($path,$alias)||index(lc($path),lc($alias).'/')==0)){$path=$physical.substr($path,length($alias))}
+  }
+  $path=File::Spec->rel2abs($path);my $p=$path;
+  while(1){my @s=lstat($p);@s && !-l _ or fail(3,'unsafe_control');my $real=abs_path($p);defined($real) && equal_path($real,$p) or fail(3,'unsafe_control');my $parent=dirname($p);last if $parent eq $p;$p=$parent}
+  my($r,$candidate)=($root,$path);($r,$candidate)=(lc($r),lc($candidate)) if $windows;
+  $candidate ne $r && index($candidate,"$r/")!=0 or fail(2,'control_inside_project');
+  return parse_json(read_raw($path,65536,0));
+}
+sub valid_policy {
+  my($p)=@_;keys_are($p,qw(schema_version mode principals)) && same($p->{schema_version},1) && ($p->{mode}//'') eq 'managed-cooperative' && ref($p->{principals}) eq 'HASH' && keys(%{$p->{principals}})>=1 && keys(%{$p->{principals}})<=64 or return 0;
+  my %owned;my @all;
+  for my $id(keys %{$p->{principals}}){$id =~ /\A[a-z][a-z0-9_-]{0,63}\z/ && $id ne 'operator' or return 0;my $actor=$p->{principals}{$id};
+    keys_are($actor,qw(role nodes)) && ($actor->{role}//'') =~ /\A(?:agent|curator|reviewer)\z/ && ref($actor->{nodes}) eq 'ARRAY' && @{$actor->{nodes}}<=128 or return 0;
+    $actor->{role} eq 'agent' || !@{$actor->{nodes}} or return 0;
+    $id !~ /\A(?:curator|curador|reviewer|revisor)\z/ || $actor->{role} ne 'agent' or return 0;
+    for my $node(@{$actor->{nodes}}){target($node) && $node =~ m{\Adocs/audora/memory/} && !$owned{$node}++ or return 0;push @all,$node}
+  }
+  return @all<=128 && caseless_unique(@all);
+}
+sub valid_policy_receipt {
+  my($r)=@_;
+  keys_are($r,qw(schema_version kind operation previous_receipt previous_policy_sha256 policy_sha256 base_revision approval_sha256 trust verified)) && same($r->{schema_version},1) && ($r->{kind}//'') eq 'policy-receipt' && ($r->{operation}//'') =~ /\A(?:policy-enable|policy-update)\z/ && (!defined($r->{previous_receipt}) || digest($r->{previous_receipt})) && (!defined($r->{previous_policy_sha256}) || digest($r->{previous_policy_sha256})) && digest($r->{policy_sha256}) && digest($r->{base_revision}) && (!defined($r->{approval_sha256}) || digest($r->{approval_sha256})) && ($r->{trust}//'') eq 'operator-supplied-unverified' && JSON::PP::is_bool($r->{verified}) && !$r->{verified};
+}
+sub load_access {
+  ($policy,$policy_sha,$activation,$active_receipt,$access_marker,$access_exists)=(undef,undef,undef,undef,undef,0);%policies=();%policy_receipts=();
+  my $dir=safe("$prefix/access",0);
+  if(!-e $dir){if(defined($store_policy_anchor)){if($store_policy_state eq 'pending'){if($cmd eq 'policy-enable'){$activation=$store_policy_anchor->{activation_revision};return}fail(1,'policy_setup_required')}fail(2,'policy_artifacts_missing')}return}
+  defined($store_policy_anchor) or fail(2,'policy_anchor_missing');$access_exists=1;-d $dir or fail(3,'invalid_policy_directory');
+  opendir(my $d,$dir) or fail(3,'policy_unavailable');my @names=grep {$_ ne '.' && $_ ne '..'} readdir($d);closedir($d);for(@names){/\A(?:marker\.json|active\.json|policies|receipts)\z/ or fail(2,'invalid_policy_artifact')}
+  my $raw=read_raw(safe("$prefix/access/marker.json",0),4096,1);defined($raw) or fail(2,'invalid_policy_marker');$access_marker=parse_json($raw);
+  keys_are($access_marker,qw(schema_version kind activation_revision genesis_receipt)) && same($access_marker->{schema_version},1) && ($access_marker->{kind}//'') eq 'memory-policy' && digest($access_marker->{activation_revision}) && digest($access_marker->{genesis_receipt}) or fail(2,'invalid_policy_marker');$activation=$access_marker->{activation_revision};
+  same({activation_revision=>$activation,genesis_receipt=>$access_marker->{genesis_receipt}},$store_policy_anchor) or fail(2,'policy_anchor_mismatch');
+  my $bytes=0;
+  for my $kind(qw(policies receipts)){my $p=safe("$prefix/access/$kind",0);next unless -e $p;-d $p or fail(3,'invalid_policy_directory');opendir(my $h,$p) or fail(3,'policy_unavailable');my @files=grep {$_ ne '.' && $_ ne '..'} readdir($h);closedir($h);@files<=256 or fail(2,'policy_limit');
+    for my $file(@files){my($hash)=$file =~ /\A([0-9a-f]{64})\.json\z/;defined($hash) or fail(2,'invalid_policy_artifact');my $data=read_raw(safe("$prefix/access/$kind/$file",0),65536,0);$bytes+=length($data);$bytes<=8388608 or fail(2,'policy_limit');my $value=parse_json($data);control_hash($value) eq $hash or fail(2,'policy_digest');
+      if($kind eq 'policies'){valid_policy($value) or fail(2,'invalid_policy');$policies{$hash}=$value}else{valid_policy_receipt($value) or fail(2,'invalid_policy_receipt');$policy_receipts{$hash}=$value}
+    }
+  }
+  my $active=read_raw(safe("$prefix/access/active.json",0),4096,1);
+  if(!defined($active)){$cmd eq 'policy-enable' or fail(1,'policy_setup_required');return}
+  my $a=parse_json($active);keys_are($a,qw(schema_version receipt_sha256)) && same($a->{schema_version},1) && digest($a->{receipt_sha256}) or fail(2,'invalid_policy_active');$active_receipt=$a->{receipt_sha256};
+  my $cursor=$active_receipt;my %seen;
+  while(defined($cursor)){!$seen{$cursor}++ && exists($policy_receipts{$cursor}) or fail(2,'invalid_policy_chain');my $r=$policy_receipts{$cursor};exists($policies{$r->{policy_sha256}}) or fail(2,'missing_policy');
+    if(!defined($r->{previous_receipt})){$cursor eq $access_marker->{genesis_receipt} && $r->{operation} eq 'policy-enable' && !defined($r->{previous_policy_sha256}) && !defined($r->{approval_sha256}) && $r->{base_revision} eq $activation or fail(2,'invalid_policy_chain')}
+    else {my $prior=$policy_receipts{$r->{previous_receipt}};defined($prior) && $r->{operation} eq 'policy-update' && defined($r->{approval_sha256}) && ($r->{previous_policy_sha256}//'') eq $prior->{policy_sha256} or fail(2,'invalid_policy_chain')}
+    $cursor=$r->{previous_receipt};
+  }
+  $policy_sha=$policy_receipts{$active_receipt}{policy_sha256};$policy=$policies{$policy_sha};
+  $store_policy_state ne 'pending' || $cmd eq 'policy-enable' or fail(1,'policy_setup_required');
+}
+sub authorization_binding {
+  my($operation,$base_rev,$psha,$before,$after,$rollback,$qualification)=@_;
+  my $v={schema_version=>1,operation=>$operation,base_revision=>$base_rev,policy_sha256=>$psha,before=>$before,after=>$after,rollback_of=>$rollback};$v->{qualification}=$qualification if defined($qualification);return control_hash($v);
+}
+sub node_scope {
+  my($p,$claim,$before,$after)=@_;return 0 unless defined($claim) && exists($p->{principals}{$claim}) && $p->{principals}{$claim}{role} eq 'agent';my %nodes=map {$_=>1} @{$p->{principals}{$claim}{nodes}};
+  my %paths=map {$_=>1}(keys %$before,keys %$after);for my $path(keys %paths){next if same($before->{$path},$after->{$path});return 0 unless $nodes{$path}}return 1;
+}
+sub valid_authorization {
+  my($a,$r)=@_;(keys_are($a,qw(schema_version policy_sha256 principal operation request_digest approval_sha256 trust verified)) || keys_are($a,qw(schema_version policy_sha256 principal operation request_digest approval_sha256 trust verified qualification))) && same($a->{schema_version},1) && digest($a->{policy_sha256}) && exists($policies{$a->{policy_sha256}}) && str($a->{principal}) && $a->{principal} =~ /\A[a-z][a-z0-9_-]{0,63}\z/ && ($a->{operation}//'') =~ /\A(?:change|publish|publish-proposal|rollback)\z/ && digest($a->{request_digest}) && (!defined($a->{approval_sha256}) || digest($a->{approval_sha256})) && JSON::PP::is_bool($a->{verified}) && !$a->{verified} or return 0;
+  ($a->{operation} eq 'publish-proposal') == exists($a->{qualification}) or return 0;
+  authorization_binding($a->{operation},$r->{parent_revision},$a->{policy_sha256},$r->{before},$r->{after},$r->{rollback_of},$a->{qualification}) eq $a->{request_digest} or return 0;
+  if($a->{trust} eq 'assigned-node'){!defined($a->{approval_sha256}) && $a->{principal} ne 'operator' && $a->{operation} !~ /\Apublish/ && node_scope($policies{$a->{policy_sha256}},$a->{principal},$r->{before},$r->{after}) or return 0}
+  elsif($a->{trust} eq 'operator-supplied-unverified'){$a->{principal} eq 'operator' && defined($a->{approval_sha256}) && $a->{operation} ne 'change' or return 0}else{return 0}
+  ($r->{operation} eq 'rollback') == ($a->{operation} eq 'rollback') or return 0;
+  if(exists($a->{qualification})){validate_qualification($a->{qualification},$r);my $proof=qualification_read('approvals',$a->{approval_sha256});same($proof,{schema_version=>1,approved=>JSON::PP::true,operation=>$a->{operation},base_revision=>$r->{parent_revision},policy_sha256=>$a->{policy_sha256},request_digest=>$a->{request_digest}}) or fail(2,'qualification_approval_mismatch')}
+  return 1;
+}
+sub approval {
+  my($operation,$binding)=@_;my $a=external_control($approval_file);
+  keys_are($a,qw(schema_version approved operation base_revision policy_sha256 request_digest)) && same($a->{schema_version},1) && JSON::PP::is_bool($a->{approved}) && $a->{approved} && ($a->{operation}//'') eq $operation && ($a->{base_revision}//'') eq $head && ($a->{policy_sha256}//'') eq $policy_sha && ($a->{request_digest}//'') eq $binding or fail(1,'approval_mismatch');
+  return wantarray?(control_hash($a),$a):control_hash($a);
+}
+sub qualification_read {my($kind,$h)=@_;digest($h) or fail(2,'invalid_qualification');my $raw=read_raw(safe("$prefix/qualifications/$kind/$h.json",0),16777216,1);defined($raw) or fail(2,'qualification_missing');my $v=parse_json($raw);control_hash($v) eq $h or fail(2,'qualification_digest');return $v}
+sub validate_qualification {
+  my($q,$r)=@_;keys_are($q,qw(schema_version proposal_sha256 evaluation_sha256)) && same($q->{schema_version},1) && digest($q->{proposal_sha256}) && digest($q->{evaluation_sha256}) or fail(2,'invalid_qualification');
+  my $p=qualification_read('proposals',$q->{proposal_sha256});my $e=qualification_read('evaluations',$q->{evaluation_sha256});q_validate($p,$e,$r->{authorization}{policy_sha256},$r->{before},$r->{after},$r->{parent_revision});
+}
+sub save_qualifications {
+  my(@artifacts)=@_;my(%count,%size);my $total=0;
+  for my $kind(qw(proposals evaluations approvals)){my $dir=safe("$prefix/qualifications/$kind",0);next unless -d $dir;opendir(my $fd,$dir) or fail(3,'read_failed');for my $file(readdir($fd)){next if $file eq '.'||$file eq '..';my $rel="$prefix/qualifications/$kind/$file";my @s=lstat(safe($rel,0));$size{$rel}=$s[7];$count{$kind}++;$total+=$s[7]}closedir($fd)}
+  my @writes;for my $a(@artifacts){my($kind,$hash,$value)=@$a;my $rel="$prefix/qualifications/$kind/$hash.json";my $bytes=$j->encode($value)."\n";length($bytes)<=16777216 or fail(2,'qualification_limit');if(!exists($size{$rel})){$count{$kind}++;$total+=length($bytes);$size{$rel}=length($bytes)}$count{$kind}<=1000&&$total<=134217728 or fail(2,'qualification_limit');push @writes,[$rel,$bytes]}
+  durable_write($_->[0],$_->[1],1) for @writes;
+}
+sub ledger {
+  %records=();%commits=();@chain=();$head=undef;$pending=undef;%current_map=();
+  my $m=read_raw(safe($marker,0),4096,1);return unless defined($m);
+  my $meta=parse_json($m);my $plain={schema_version=>1,kind=>'memory-store',mode=>'managed-cooperative',scope=>'canonical-markdown-v1',backup_format=>'raw-plaintext'};
+  ($store_policy_anchor,$store_policy_state)=(undef,undef);
+  if(!same($meta,$plain)){
+    keys_are($meta,qw(schema_version kind mode scope backup_format policy_anchor policy_state)) or fail(2,'invalid_store_marker');my %copy=%$meta;delete @copy{qw(policy_anchor policy_state)};same(\%copy,$plain) && keys_are($meta->{policy_anchor},qw(activation_revision genesis_receipt)) && digest($meta->{policy_anchor}{activation_revision}) && digest($meta->{policy_anchor}{genesis_receipt}) && ($meta->{policy_state}//'') =~ /\A(?:pending|enabled)\z/ or fail(2,'invalid_store_marker');
+    $store_policy_anchor=$meta->{policy_anchor};$store_policy_state=$meta->{policy_state};
+  }
+  load_access();
+  opendir(my $top,safe($prefix,0)) or fail(3,'read_failed');my @top=grep {$_ ne '.' && $_ ne '..'} readdir($top);closedir($top);
+  for(@top){/\A(?:store\.json|records|commits|blobs|access|qualifications)\z/ or fail(2,'invalid_store_artifact')}
+  my $qdir=safe("$prefix/qualifications",0);if(-e $qdir){-d $qdir or fail(2,'invalid_qualification');opendir(my $qd,$qdir) or fail(3,'read_failed');my @k=grep {$_ ne '.'&&$_ ne '..'} readdir($qd);closedir($qd);my $total=0;for my $kind(@k){$kind =~ /\A(?:proposals|evaluations|approvals)\z/ or fail(2,'invalid_qualification');my $dir=safe("$prefix/qualifications/$kind",0);-d $dir or fail(2,'invalid_qualification');opendir(my $fd,$dir) or fail(3,'read_failed');my @f=grep {$_ ne '.'&&$_ ne '..'} readdir($fd);closedir($fd);@f<=1000 or fail(2,'qualification_limit');for my $file(@f){$file =~ /\A[0-9a-f]{64}\.json\z/ or fail(2,'invalid_qualification');my @s=lstat(safe("$prefix/qualifications/$kind/$file",0));-f _ && $s[7]<=16777216 or fail(2,'qualification_limit');$total+=$s[7];$total<=134217728 or fail(2,'qualification_limit')}}}
+  my $record_bytes=0;
+  for my $dir(qw(records commits blobs)){my $p=safe("$prefix/$dir",0);next unless -e $p;-d $p or fail(3,'path_not_directory');opendir(my $d,$p) or fail(3,'read_failed');my @names=sort grep {$_ ne '.' && $_ ne '..'} readdir($d);closedir($d);@names<=10000 or fail(2,'ledger_limit');
+    for my $name(@names){my($id)=$name =~ /\A([0-9a-f]{64})\.(?:json|bin)\z/;defined($id) or fail(2,'invalid_store_artifact');safe("$prefix/$dir/$name",0);
+      if($dir eq 'blobs'){$name eq "$id.bin" or fail(2,'invalid_store_artifact');next}
+      $name eq "$id.json" or fail(2,'invalid_store_artifact');my $raw=read_raw(safe("$prefix/$dir/$name",0),4194304,0);$record_bytes+=length($raw);$record_bytes<=67108864 or fail(2,'ledger_byte_limit');my $v=parse_json($raw);
+      if($dir eq 'commits'){same($v,{schema_version=>1,transaction_id=>$id,status=>'committed'}) or fail(2,'invalid_commit');$commits{$id}=1;next}
+      (keys_are($v,qw(schema_version kind transaction_id parent_revision operation rollback_of before after provenance)) || keys_are($v,qw(schema_version kind transaction_id parent_revision operation rollback_of before after provenance authorization))) && same($v->{schema_version},1) && ($v->{kind}//'') eq 'memory-transaction' && ($v->{transaction_id}//'') eq $id && (!defined($v->{parent_revision}) || digest($v->{parent_revision})) && ($v->{operation}//'') =~ /\A(?:init|change|rollback)\z/ && (!defined($v->{rollback_of}) || digest($v->{rollback_of})) && valid_map($v->{before}) && valid_map($v->{after}) && caseless_unique(keys(%{$v->{before}}),keys(%{$v->{after}})) && same($v->{provenance},{actor=>'unknown',session=>'unknown',approval=>'unknown',mode=>'managed-cooperative'}) or fail(2,'invalid_transaction');
+      my %copy=%$v;delete $copy{transaction_id};sha256_hex($j->encode(\%copy)) eq $id or fail(2,'transaction_digest');$records{$id}=$v;
+    }
+  }
+  keys(%records)<=1000 or fail(2,'ledger_limit');for(keys %commits){exists($records{$_}) or fail(2,'orphan_commit')}
+  my %child;for my $id(keys %records){my $parent=$records{$id}{parent_revision}//'root';exists($child{$parent}) and fail(2,'transaction_fork');$child{$parent}=$id;exists($records{$parent}) || $parent eq 'root' or fail(2,'missing_parent')}
+  return unless keys %records;exists($child{root}) or fail(2,'missing_genesis');my $id=$child{root};my %seen;my $protected=0;
+  while(defined($id)){!$seen{$id}++ or fail(2,'transaction_cycle');my $r=$records{$id};same($r->{before},\%current_map) or fail(2,'invalid_revision_chain');
+    if(!@chain){$r->{operation} eq 'init' && !defined($r->{parent_revision}) && !defined($r->{rollback_of}) or fail(2,'invalid_genesis')}
+    else {$r->{operation} ne 'init' && defined($head) or fail(2,'uncommitted_parent')}
+    if($protected || exists($r->{authorization})){defined($policy) && $r->{operation} ne 'init' && valid_authorization($r->{authorization},$r) or fail(2,'invalid_authorization')}
+    push @chain,$id;if($commits{$id}){%current_map=%{$r->{after}};$head=$id}else{$pending=$id;!exists($child{$id}) or fail(2,'uncommitted_parent');last}$id=$child{$id};
+    $protected=1 if defined($activation) && $chain[-1] eq $activation;
+  }
+  scalar(@chain)==scalar(keys %records) or fail(2,'disconnected_transactions');
+  if(defined($activation)){exists($records{$activation}) && $commits{$activation} or fail(2,'invalid_policy_activation');for my $receipt(values %policy_receipts){exists($records{$receipt->{base_revision}}) && $commits{$receipt->{base_revision}} or fail(2,'invalid_policy_revision')}}
+  # Backups históricos são parte da integridade, não só o snapshot atual.
+  my(%sizes,$backup_bytes);$backup_bytes=0;
+  for my $r(values %records){for my $map($r->{before},$r->{after}){my $state_bytes=0;for my $h(values %$map){
+    if(!exists($sizes{$h})){my $bytes=blob($h);$sizes{$h}=length($bytes);$backup_bytes+=$sizes{$h};$backup_bytes<=134217728 or fail(2,'backup_byte_limit')}
+    $state_bytes+=$sizes{$h};$state_bytes<=67108864 or fail(2,'byte_limit');
+  }}}
+}
+sub blob {
+  my($h)=@_;my $p=safe("$prefix/blobs/$h.bin",0);-e $p or fail(2,'missing_blob');my $bytes=read_raw($p,1048576,0);sha256_hex($bytes) eq $h or fail(2,'blob_digest');text($bytes);$bytes;
+}
+sub save_blobs {
+  my($files)=@_;my %sizes;my $dir=safe("$prefix/blobs",0);
+  if(-d $dir){opendir(my $d,$dir) or fail(3,'read_failed');for my $name(readdir($d)){next if $name eq '.' || $name eq '..';my($h)=$name =~ /\A([0-9a-f]{64})\.bin\z/;defined($h) or fail(2,'invalid_store_artifact');my @s=lstat(safe("$prefix/blobs/$name",0));@s && -f _ && $s[7]<=1048576 or fail(2,'invalid_blob');$sizes{$h}=$s[7]}closedir($d)}
+  for(values %$files){$sizes{sha256_hex($_)}=length($_)}keys(%sizes)<=10000 or fail(2,'backup_limit');my $total=0;$total+=$_ for values %sizes;$total<=134217728 or fail(2,'backup_byte_limit');
+  for my $p(sort keys %$files){my $h=sha256_hex($files->{$p});durable_write("$prefix/blobs/$h.bin",$files->{$p},1)}
+}
+sub save_record {
+  my($id,$r)=@_;keys(%records)<1000 or fail(2,'ledger_limit');my $bytes=$j->encode($r)."\n";length($bytes)<=4194304 or fail(2,'ledger_byte_limit');my $total=length($bytes);
+  for my $old(keys %records){$total+=(-s safe("$prefix/records/$old.json",0))//0}$total<=67108864 or fail(2,'ledger_byte_limit');
+  durable_write("$prefix/records/$id.json",$bytes,1);$records{$id}=$r;
+}
+sub ensure_state {
+  my($map)=@_;my $files=inventory();same(hash_map($files),$map) or fail(1,'external_drift');return $files;
+}
+sub apply_record {
+  my($id)=@_;my $r=$records{$id};my $actual=inventory();my $hashes=hash_map($actual);my %paths=map {$_=>1}(keys %{$r->{before}},keys %{$r->{after}},keys %$hashes);
+  for my $p(keys %paths){same($hashes->{$p},$r->{before}{$p}) || same($hashes->{$p},$r->{after}{$p}) or fail(1,'recovery_external_drift')}
+  # Validar o conteúdo e TODOS os blobs antes da primeira substituição.
+  my %after=map {$_=>blob($r->{after}{$_})} keys %{$r->{after}};validate_tree(\%after);
+  my $n=0;
+  for my $p(sort keys %paths){next if same($hashes->{$p},$r->{after}{$p});
+    my $now=read_raw(safe($p,0),1048576,1);same(sha($now),$r->{before}{$p}) or fail(1,'recovery_external_drift');
+    if(exists($after{$p})){durable_write($p,$after{$p},0)}else{unlink(safe($p,0)) or fail(3,'remove_failed')}
+    ++$n;crash("apply:$n");
+    if(($ENV{AUDORA_MEMORY_STORE_TESTING}//'') eq '1' && ($ENV{AUDORA_MEMORY_STORE_PAUSE_MS}//'') =~ /\A[0-9]{1,4}\z/){sleep($ENV{AUDORA_MEMORY_STORE_PAUSE_MS}/1000)}
+  }
+  ensure_state($r->{after});crash('applied');durable_write("$prefix/commits/$id.json",$j->encode({schema_version=>1,transaction_id=>$id,status=>'committed'})."\n",1);crash('committed');
+}
+defined($qualification_lib) && -f $qualification_lib && !-l $qualification_lib or fail(3,'qualification_runtime_unavailable');require $qualification_lib;
+ledger();
+if(defined($pending)){
+  $no_recover and fail(1,'pending_recovery');
+  if(!$write){flock($lock,LOCK_UN) or fail(3,'unlock_failed');acquire(LOCK_EX);ledger()}
+  apply_record($pending) if defined($pending);ledger();
+  if(!$write){flock($lock,LOCK_UN) or fail(3,'unlock_failed');acquire(LOCK_SH);ledger();defined($pending) and fail(1,'pending_retry')}
+}
+if($cmd eq 'init'){
+  if(defined($head)){ensure_state(\%current_map);emit({schema_version=>1,status=>'existing',revision=>$head,mode=>'managed-cooperative',backup_format=>'raw-plaintext'},0)}
+  my $files=inventory();validate_tree($files);durable_write($marker,$j->encode({schema_version=>1,kind=>'memory-store',mode=>'managed-cooperative',scope=>'canonical-markdown-v1',backup_format=>'raw-plaintext'})."\n",1);
+  save_blobs($files);my $r={schema_version=>1,kind=>'memory-transaction',parent_revision=>undef,operation=>'init',rollback_of=>undef,before=>{},after=>hash_map($files),provenance=>{actor=>'unknown',session=>'unknown',approval=>'unknown',mode=>'managed-cooperative'}};
+  my $id=sha256_hex($j->encode($r));$r->{transaction_id}=$id;save_record($id,$r);crash('prepared');apply_record($id);ledger();
+  emit({schema_version=>1,status=>'initialized',revision=>$head,mode=>'managed-cooperative',backup_format=>'raw-plaintext',provenance=>'transactional-independent'},0);
+}
+defined($head) or fail(1,'not_initialized');
+my $files=ensure_state(\%current_map);validate_tree($files);
+if($cmd eq 'revision' || $cmd eq 'recover'){emit({schema_version=>1,status=>'consistent',revision=>$head,mode=>'managed-cooperative',provenance=>'transactional-independent'},0)}
+if($cmd eq 'read'){
+  !defined($expected) || $expected eq $head or fail(1,'revision_conflict');my @paths=@selected?sort(@selected):sort(keys %$files);
+  caseless_unique(keys(%$files),@paths) or fail(2,'case_alias');
+  emit({schema_version=>1,revision=>$head,mode=>'managed-cooperative',files=>[map {{path=>$_,sha256=>sha($files->{$_}),content_base64=>defined($files->{$_})?encode_base64($files->{$_},''):undef}} @paths]},0);
+}
+if($cmd eq 'policy'){
+  emit({schema_version=>1,status=>defined($policy)?'active':'not_enabled',mode=>'managed-cooperative',enforcement=>'unverified',identity=>'unverified',policy_sha256=>$policy_sha,activation_revision=>$activation,principal_claims=>'unverified',global_read=>'anonymous-readonly'},0);
+}
+if($cmd eq 'policy-enable' || $cmd eq 'policy-update' || $cmd eq 'prepare-policy'){
+  my $new=external_control($policy_file);valid_policy($new) or fail(2,'invalid_policy');my $hash=control_hash($new);
+  if($cmd eq 'policy-enable'){
+    if(defined($policy)){$hash eq $policy_sha or fail(1,'policy_already_enabled');
+      if($store_policy_state eq 'pending'){my $store={schema_version=>1,kind=>'memory-store',mode=>'managed-cooperative',scope=>'canonical-markdown-v1',backup_format=>'raw-plaintext',policy_anchor=>$store_policy_anchor,policy_state=>'enabled'};durable_write($marker,$j->encode($store)."\n",0);ledger()}
+      emit({schema_version=>1,status=>'existing',mode=>'managed-cooperative',enforcement=>'unverified',policy_sha256=>$policy_sha},0)}
+    my $receipt={schema_version=>1,kind=>'policy-receipt',operation=>'policy-enable',previous_receipt=>undef,previous_policy_sha256=>undef,policy_sha256=>$hash,base_revision=>$head,approval_sha256=>undef,trust=>'operator-supplied-unverified',verified=>JSON::PP::false};
+    my $rh=control_hash($receipt);my $meta={schema_version=>1,kind=>'memory-policy',activation_revision=>$head,genesis_receipt=>$rh};
+    my $anchor={activation_revision=>$head,genesis_receipt=>$rh};
+    !defined($store_policy_anchor) || same($store_policy_anchor,$anchor) or fail(2,'policy_anchor_mismatch');
+    my $store={schema_version=>1,kind=>'memory-store',mode=>'managed-cooperative',scope=>'canonical-markdown-v1',backup_format=>'raw-plaintext',policy_anchor=>$anchor,policy_state=>'pending'};
+    durable_write($marker,$j->encode($store)."\n",0);
+    crash('policy-latched');
+    durable_write("$prefix/access/marker.json",$j->encode($meta)."\n",1);
+    durable_write("$prefix/access/policies/$hash.json",$j->encode($new)."\n",1);
+    durable_write("$prefix/access/receipts/$rh.json",$j->encode($receipt)."\n",1);
+    durable_write("$prefix/access/active.json",$j->encode({schema_version=>1,receipt_sha256=>$rh})."\n",0);
+    crash('policy-active');
+    $store->{policy_state}='enabled';durable_write($marker,$j->encode($store)."\n",0);ledger();
+    emit({schema_version=>1,status=>'enabled',mode=>'managed-cooperative',enforcement=>'unverified',identity=>'unverified',policy_sha256=>$policy_sha,activation_revision=>$activation},0);
+  }
+  defined($policy) or fail(1,'policy_required');
+  my $binding=control_hash({schema_version=>1,operation=>'policy-update',base_revision=>$head,policy_sha256=>$policy_sha,new_policy_sha256=>$hash});
+  if($cmd eq 'prepare-policy'){emit({schema_version=>1,operation=>'policy-update',base_revision=>$head,policy_sha256=>$policy_sha,new_policy_sha256=>$hash,request_digest=>$binding,mode=>'managed-cooperative',enforcement=>'unverified'},0)}
+  my $approval_sha=approval('policy-update',$binding);
+  if($hash eq $policy_sha){emit({schema_version=>1,status=>'unchanged',policy_sha256=>$policy_sha,mode=>'managed-cooperative',enforcement=>'unverified'},0)}
+  my $receipt={schema_version=>1,kind=>'policy-receipt',operation=>'policy-update',previous_receipt=>$active_receipt,previous_policy_sha256=>$policy_sha,policy_sha256=>$hash,base_revision=>$head,approval_sha256=>$approval_sha,trust=>'operator-supplied-unverified',verified=>JSON::PP::false};
+  my $rh=control_hash($receipt);durable_write("$prefix/access/policies/$hash.json",$j->encode($new)."\n",1);durable_write("$prefix/access/receipts/$rh.json",$j->encode($receipt)."\n",1);crash('policy-staged');durable_write("$prefix/access/active.json",$j->encode({schema_version=>1,receipt_sha256=>$rh})."\n",0);ledger();
+  emit({schema_version=>1,status=>'updated',policy_sha256=>$policy_sha,mode=>'managed-cooperative',enforcement=>'unverified',identity=>'unverified'},0);
+}
+if($cmd eq 'access-read' || $cmd eq 'access-write'){
+  defined($policy) or fail(1,'policy_required');exists($policy->{principals}{$principal}) && $owner eq $principal or fail(1,'namespace_denied');
+  my $rel=".audora/$area/$owner/$name.md";my $bytes=read_raw(safe($rel,0),65536,1);my $current=sha($bytes);
+  if($cmd eq 'access-read'){emit({schema_version=>1,mode=>'managed-cooperative',enforcement=>'unverified',principal_claim=>$principal,policy_sha256=>$policy_sha,sha256=>$current,content_base64=>defined($bytes)?encode_base64($bytes,''):undef},0)}
+  ($expected_sha eq 'absent' || digest($expected_sha)) or fail(2,'invalid_expected_hash');same($current,$expected_sha eq 'absent'?undef:$expected_sha) or fail(1,'namespace_conflict');
+  length($content64)<=87384 && $content64 =~ /\A[A-Za-z0-9+\/]*={0,2}\z/ or fail(2,'invalid_base64');my $new=decode_base64($content64);length($new)<=65536 && encode_base64($new,'') eq $content64 or fail(2,'invalid_base64');text($new);durable_write($rel,$new,0);
+  emit({schema_version=>1,status=>'written',mode=>'managed-cooperative',enforcement=>'unverified',principal_claim=>$principal,policy_sha256=>$policy_sha,sha256=>sha($new)},0);
+}
+if($cmd eq 'publication-metrics'){my($accepted,$reverted)=(0,0);for my $id(@chain){next unless $commits{$id};my $r=$records{$id};$accepted++ if ($r->{authorization}{operation}//'') eq 'publish-proposal';if($r->{operation} eq 'rollback'){my $original=$records{$r->{rollback_of}};$reverted++ if ($original->{authorization}{operation}//'') eq 'publish-proposal'}}emit({schema_version=>1,accepted=>$accepted,rejected=>undef,reverted=>$reverted,scope=>'committed-canonical-transactions',rejected_provenance=>'not-recorded',mode=>'managed-cooperative'},0)}
+my(%candidate,%changes);%candidate=%$files;my($proposal,$evaluation,$qualification);
+if($cmd =~ /\A(?:prepare-proposal|operator-publish-proposal)\z/){
+  defined($policy) or fail(1,'policy_required');
+  $proposal=parse_json(read_raw(selected_file($proposal_file),1048576,0));$evaluation=parse_json(read_raw(selected_file($evaluation_file),16777216,0));
+  ref($proposal) eq 'HASH'&&target($proposal->{target})&&q_string($proposal->{after},65536) or fail(2,'invalid_dream_proposal');$candidate{$proposal->{target}}=encode('UTF-8',$proposal->{after});$changes{$proposal->{target}}=1;
+  q_validate($proposal,$evaluation,$policy_sha,\%current_map,hash_map(\%candidate),$head,1);$qualification={schema_version=>1,proposal_sha256=>control_hash($proposal),evaluation_sha256=>control_hash($evaluation)};
+}elsif($cmd =~ /\A(?:transact|prepare|operator-publish)\z/){
+  my $q=parse_json(read_raw(selected_file($request),94371840,0));keys_are($q,qw(schema_version base_revision changes)) && same($q->{schema_version},1) && digest($q->{base_revision}) && ref($q->{changes}) eq 'ARRAY' && @{$q->{changes}} && @{$q->{changes}}<=128 or fail(2,'invalid_request');
+  $q->{base_revision} eq $head or fail(1,'revision_conflict');
+  for my $c(@{$q->{changes}}){keys_are($c,qw(path content_base64)) && target($c->{path}) && !exists($changes{$c->{path}}) or fail(2,'invalid_change');my $v=$c->{content_base64};
+    if(defined($v)){str($v) && length($v)<=1398104 && $v =~ /\A[A-Za-z0-9+\/]*={0,2}\z/ or fail(2,'invalid_base64');my $bytes=decode_base64($v);encode_base64($bytes,'') eq $v && length($bytes)<=1048576 or fail(2,'invalid_base64');text($bytes);$candidate{$c->{path}}=$bytes}
+    else {delete $candidate{$c->{path}}}$changes{$c->{path}}=1;
+  }
+}else{
+  digest($base) && digest($txid) or fail(2,'usage');$base eq $head or fail(1,'revision_conflict');my $r=$records{$txid};defined($r) && $commits{$txid} && $r->{operation} ne 'init' or fail(2,'invalid_rollback');
+  for my $p(keys(%{$r->{before}}),keys(%{$r->{after}})){next if exists($changes{$p});next if same($r->{before}{$p},$r->{after}{$p});same($current_map{$p},$r->{after}{$p}) or fail(1,'rollback_conflict');$changes{$p}=1;if(exists($r->{before}{$p})){$candidate{$p}=blob($r->{before}{$p})}else{delete $candidate{$p}}}
+}
+keys(%candidate)<=5000 or fail(2,'file_limit');my $total=0;for(values %candidate){$total+=length($_);$total<=67108864 or fail(2,'byte_limit')}
+caseless_unique(keys(%$files),keys(%candidate),keys(%changes)) or fail(2,'case_alias');
+validate_tree(\%candidate);my $after=hash_map(\%candidate);
+my $authorization;
+if($cmd =~ /\A(?:prepare|prepare-proposal|prepare-rollback|operator-publish|operator-publish-proposal|operator-rollback)\z/){defined($policy) or fail(1,'policy_required')}
+if(defined($policy)){
+  my $operation=defined($qualification)?'publish-proposal':$cmd =~ /rollback\z/?'rollback':$cmd =~ /\A(?:prepare|operator-publish)\z/?'publish':'change';
+  my $binding=authorization_binding($operation,$head,$policy_sha,\%current_map,$after,$cmd =~ /rollback\z/?$txid:undef,$qualification);
+  if($cmd eq 'prepare' || $cmd eq 'prepare-proposal' || $cmd eq 'prepare-rollback'){my $response={schema_version=>1,operation=>$operation,base_revision=>$head,policy_sha256=>$policy_sha,request_digest=>$binding,mode=>'managed-cooperative',enforcement=>'unverified'};$response->{qualification}=$qualification if defined($qualification);emit($response,0)}
+  if($cmd eq 'operator-publish' || $cmd eq 'operator-publish-proposal' || $cmd eq 'operator-rollback'){
+    my($approval_sha,$approved)=approval($operation,$binding);$authorization={schema_version=>1,policy_sha256=>$policy_sha,principal=>'operator',operation=>$operation,request_digest=>$binding,approval_sha256=>$approval_sha,trust=>'operator-supplied-unverified',verified=>JSON::PP::false};
+    if(defined($qualification)){$authorization->{qualification}=$qualification;save_qualifications(['proposals',$qualification->{proposal_sha256},$proposal],['evaluations',$qualification->{evaluation_sha256},$evaluation],['approvals',$approval_sha,$approved])}
+  }else{node_scope($policy,$principal,\%current_map,$after) or fail(1,'canonical_scope_denied');$authorization={schema_version=>1,policy_sha256=>$policy_sha,principal=>$principal,operation=>$operation,request_digest=>$binding,approval_sha256=>undef,trust=>'assigned-node',verified=>JSON::PP::false}}
+}else{defined($principal) and fail(1,'policy_required')}
+same($after,\%current_map) and emit({schema_version=>1,status=>'unchanged',revision=>$head,mode=>'managed-cooperative'},0);
+save_blobs($files);save_blobs(\%candidate);
+my $r={schema_version=>1,kind=>'memory-transaction',parent_revision=>$head,operation=>$cmd =~ /rollback\z/?'rollback':'change',rollback_of=>$cmd =~ /rollback\z/?$txid:undef,before=>{%current_map},after=>$after,provenance=>{actor=>'unknown',session=>'unknown',approval=>'unknown',mode=>'managed-cooperative'}};
+$r->{authorization}=$authorization if defined($authorization);
+my $id=sha256_hex($j->encode($r));$r->{transaction_id}=$id;save_record($id,$r);crash('prepared');apply_record($id);ledger();
+emit({schema_version=>1,status=>'committed',revision=>$head,transaction_id=>$id,mode=>'managed-cooperative',provenance=>'transactional-independent'},0);
+PERL

@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Prepara somente texto explicitamente selecionado; dados nunca são comandos.
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MDigest::SHA -MEncode -MCwd -MFile::Spec -MFcntl -e 1 >/dev/null 2>&1; then
+  printf '{"schema_version":1,"error":"runtime_unavailable"}\n'; exit 3
+fi
+exec perl -MJSON::PP -MDigest::SHA=sha256_hex -MEncode=decode,encode,FB_CROAK,LEAVE_SRC -MCwd=abs_path,getcwd -MFile::Spec -MFile::Basename=dirname -MFcntl=:DEFAULT - "$@" <<'PERL'
+use strict;
+use warnings;
+binmode STDOUT;
+my $j=JSON::PP->new->canonical->utf8;
+sub emit { print $j->encode($_[0]),"\n"; exit $_[1] }
+sub fail { emit({schema_version=>1,error=>$_[1]},$_[0]) }
+sub obj { ref($_[0]) eq 'HASH' }
+sub str { defined($_[0]) && !ref($_[0]) && $j->encode($_[0]) =~ /\A"/ }
+sub uint { defined($_[0]) && !ref($_[0]) && $j->encode($_[0]) =~ /\A(?:0|[1-9][0-9]*)\z/ && $_[0]<=$_[1] }
+sub digest { str($_[0]) && $_[0] =~ /\A[0-9a-f]{64}\z/ }
+sub keys_are { my($d,@keys)=@_; obj($d) && join(',',sort keys %$d) eq join(',',sort @keys) }
+sub bytes { encode('UTF-8',$_[0]) }
+sub hash { sha256_hex($j->encode($_[0])) }
+
+# JSON::PP aceita chaves repetidas. A passagem sintática adicional rejeita-as
+# inclusive quando o nome foi escrito com escapes, antes de decodificar dados.
+sub parse_json {
+  my($raw)=@_; eval {decode('UTF-8',$raw,FB_CROAK|LEAVE_SRC)}; $@ and fail(2,'invalid_json');
+  my $n=length($raw); my $p=0; my($value,$string,$space);
+  $space=sub { $p++ while $p<$n && substr($raw,$p,1)=~/[ \t\r\n]/ };
+  $string=sub {
+    my $start=$p; substr($raw,$p++,1) eq '"' or die 'string';
+    while($p<$n){my $c=substr($raw,$p++,1); if($c eq '"'){return $j->decode(substr($raw,$start,$p-$start))} if($c eq '\\'){$p++;$p<=$n or die 'escape'}elsif(ord($c)<32){die 'control'}}
+    die 'unterminated';
+  };
+  $value=sub {
+    my($depth)=@_;$depth<=128 or die 'depth';$space->();$p<$n or die 'empty';my $c=substr($raw,$p,1);
+    if($c eq '{'){
+      $p++;$space->();my %seen;if(substr($raw,$p,1) eq '}'){$p++;return}
+      while(1){$space->();my $key=$string->();!$seen{$key}++ or die 'duplicate';$space->();substr($raw,$p++,1) eq ':' or die 'colon';$value->($depth+1);$space->();my $next=substr($raw,$p++,1);last if $next eq '}';$next eq ',' or die 'comma'}
+    }elsif($c eq '['){
+      $p++;$space->();if(substr($raw,$p,1) eq ']'){$p++;return}
+      while(1){$value->($depth+1);$space->();my $next=substr($raw,$p++,1);last if $next eq ']';$next eq ',' or die 'comma'}
+    }elsif($c eq '"'){$string->()}
+    else {my $tail=substr($raw,$p);$tail=~/\A(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/ or die 'token';$p+=length($&)}
+  };
+  my $data=eval {$value->(0);$space->();$p==$n or die 'tail';$j->decode($raw)};
+  $@ and fail(2,'invalid_json');return $data;
+}
+my $command=shift @ARGV // ''; my %arg;
+while(@ARGV){my $key=shift @ARGV;$key=~/\A--(?:root|snapshot|manifest|selection)\z/ && @ARGV && !exists($arg{$key}) or fail(2,'usage');$arg{$key}=shift @ARGV;length($arg{$key}) or fail(2,'usage')}
+$command eq 'prepare' && keys(%arg)==4 or fail(2,'usage');
+my $windows=$^O=~/\A(?:MSWin32|msys|cygwin)\z/i;
+sub slash {
+  my($p)=@_;$p=~s{\\}{/}g;$p=~s{/+\z}{} if length($p)>1;
+  if($windows){$p=~s{^/([a-zA-Z])/}{$1:/};$p=lc($p)}return $p;
+}
+sub mounted {
+  my($p)=@_;$p=~s{\\}{/}g;
+  $p!~/[\x00-\x1f\x7f]/ && $p!~m{(?:^|/)\.\.($|/)} && $p!~m{^//} or fail(3,'unsafe_path');
+  $p=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e if $windows;
+  if($windows && $p=~m{^/tmp(?:/|$)}){my $tmp=abs_path('/tmp');defined($tmp) or fail(3,'unsafe_path');$p=~s{^/tmp}{$tmp}}
+  my $native_temp=$windows?eval {Cygwin::posix_to_win_path('/tmp',1)}:undef;
+  if(defined($native_temp)){
+    my $alias=$native_temp;$alias=~s{\\}{/}g;$alias=~s{^([a-zA-Z]):/}{'/'.lc($1).'/'}e;
+    my $physical=abs_path($alias);my $mount=abs_path('/tmp');
+    if(defined($physical) && defined($mount) && slash($physical) eq slash($mount) && (slash($p) eq slash($alias) || index(slash($p),slash($alias).'/')==0)){$p=$physical.substr($p,length($alias))}
+  }
+  return $p;
+}
+# Verificar cada ancestral também detecta junctions/aliases Windows que -l ignora.
+sub checked {
+  my($path,$missing)=@_;my $part=$path;my @chain;
+  while(length($part)){unshift @chain,$part;my $parent=dirname($part);last if $parent eq $part;$part=$parent}
+  for my $item(@chain){
+    -l $item and fail(3,'unsafe_path');
+    if(!-e $item){return undef if $missing;fail(3,'source_unavailable')}
+    my $actual=abs_path($item);defined($actual) && slash($actual) eq slash($item) or fail(3,'unsafe_path');
+  }return $path;
+}
+my $root_given=mounted($arg{'--root'});
+$root_given=File::Spec->canonpath(File::Spec->file_name_is_absolute($root_given)?$root_given:getcwd()."/$root_given");
+checked($root_given,0);my $root=abs_path($root_given);defined($root) && -d $root or fail(3,'invalid_root');
+my $base=slash($root);
+sub absolute { my $p=mounted($_[0]);File::Spec->canonpath(File::Spec->file_name_is_absolute($p)?$p:"$root/$p") }
+sub inside { my $p=slash($_[0]);$p ne $base && index($p,"$base/")==0 }
+sub source_path {
+  my $p=absolute($_[0]);inside($p) or fail(3,'unsafe_path');checked($p,0);-f $p or fail(3,'source_not_file');return $p;
+}
+sub read_stable {
+  my($path,$limit,$error)=@_;checked($path,0);my @before=lstat($path);
+  @before && -f $path or fail(3,'source_not_file');$before[7]<=$limit or fail(2,$error);
+  open my $fh,'<:raw',$path or fail(3,'source_unavailable');my @opened=stat($fh);
+  @opened && -f $fh && $before[0]==$opened[0] && $before[1]==$opened[1] or fail(3,'source_changed');
+  my $raw='';while(1){my $chunk='';my $count=read($fh,$chunk,65536);defined($count) or fail(3,'source_unavailable');last unless $count;$raw.=$chunk;length($raw)<=$limit or fail(2,$error)}
+  close $fh or fail(3,'source_unavailable');checked($path,0);my @after=lstat($path);
+  @after && $after[0]==$before[0] && $after[1]==$before[1] && $after[7]==$before[7] && $after[9]==$before[9] && length($raw)==$after[7] or fail(3,'source_changed');return $raw;
+}
+my @paths=map{source_path($arg{$_})}qw(--snapshot --manifest --selection);
+my %paths;for(@paths){!$paths{slash($_)}++ or fail(3,'unsafe_path')}
+my @caps=(16777216,1048576,16384);my @errors=qw(invalid_snapshot invalid_manifest invalid_selection);
+my @raw=map{read_stable($paths[$_],$caps[$_],$errors[$_])}0..2;
+my($snapshot_sha,$manifest_sha,$selection_sha)=map{sha256_hex($_)}@raw;
+my $manifest=parse_json($raw[1]);my $selection=parse_json($raw[2]);
+obj($manifest) && uint($manifest->{schema_version},1) && $manifest->{schema_version}==1 && str($manifest->{kind}) && $manifest->{kind} eq 'operator-selected-conversation-window' && digest($manifest->{snapshot_sha256}) && digest($manifest->{session_id_sha256}) && uint($manifest->{selected_bytes},16777216) && uint($manifest->{selected_lines},100000) && $manifest->{selected_lines}>0 && ref($manifest->{line_map}) eq 'ARRAY' or fail(2,'invalid_manifest');
+$manifest->{snapshot_sha256} eq $snapshot_sha && $manifest->{selected_bytes}==length($raw[0]) or fail(2,'binding_mismatch');
+keys_are($selection,qw(schema_version kind snapshot_sha256 manifest_sha256 excerpts)) && uint($selection->{schema_version},1) && $selection->{schema_version}==1 && str($selection->{kind}) && $selection->{kind} eq 'session-review-selection' && digest($selection->{snapshot_sha256}) && digest($selection->{manifest_sha256}) && ref($selection->{excerpts}) eq 'ARRAY' && @{$selection->{excerpts}}>=1 && @{$selection->{excerpts}}<=8 or fail(2,'invalid_selection');
+$selection->{snapshot_sha256} eq $snapshot_sha && $selection->{manifest_sha256} eq $manifest_sha or fail(2,'binding_mismatch');
+my @lines=split /\n/,$raw[0],-1;pop @lines if @lines && $lines[-1] eq '';
+@lines && @lines==$manifest->{selected_lines} && @{$manifest->{line_map}}==@lines or fail(2,'binding_mismatch');
+my(@events,@maps);my $last_original=0;
+for my $index(0..$#lines){
+  length($lines[$index])<=1048576 or fail(2,'invalid_snapshot');
+  my $map=$manifest->{line_map}[$index];
+  keys_are($map,qw(snapshot_line original_line sha256)) && uint($map->{snapshot_line},100000) && $map->{snapshot_line}==$index+1 && uint($map->{original_line},9007199254740991) && $map->{original_line}>$last_original && digest($map->{sha256}) or fail(2,'invalid_manifest');
+  $last_original=$map->{original_line};$map->{sha256} eq sha256_hex($lines[$index]) or fail(2,'binding_mismatch');
+  my $event=parse_json($lines[$index]);obj($event) && str($event->{type}) or fail(2,'invalid_snapshot');push @events,$event;push @maps,$map;
+}
+my($have_project,$have_session)=(0,0);my $root_identity;
+sub claims {
+  my($data,$metadata)=@_;return unless obj($data);
+  if(exists($data->{cwd})){
+    str($data->{cwd}) && length($data->{cwd}) or fail(2,'invalid_context');
+    my $cwd=absolute(bytes($data->{cwd}));checked($cwd,0);
+    my $actual=abs_path($cwd);defined($actual) && slash($actual) eq $base or fail(2,'binding_mismatch');$have_project=1;
+  }
+  for my $key(qw(session_id sessionId),($metadata?'id':())){
+    next unless exists($data->{$key});str($data->{$key}) && length($data->{$key}) && length(bytes($data->{$key}))<=1024 or fail(2,'invalid_context');
+    sha256_hex(bytes($data->{$key})) eq $manifest->{session_id_sha256} or fail(2,'binding_mismatch');$have_session=1;
+  }
+  for my $key(qw(root_session_id rootSessionId)){
+    next unless exists($data->{$key});str($data->{$key}) && length($data->{$key}) or fail(2,'invalid_context');
+    my $identity=sha256_hex(bytes($data->{$key}));!defined($root_identity) || $root_identity eq $identity or fail(2,'binding_mismatch');$root_identity=$identity;
+  }
+}
+my @context;my $meta_seen=0;
+for my $event(@events){
+  my $metadata=$event->{type} eq 'session_meta';my $turn=$event->{type} eq 'turn_context';
+  claims($event,0);
+  if($metadata || $turn){obj($event->{payload}) or fail(2,'invalid_context')}
+  if($metadata){exists($event->{payload}{cwd}) && exists($event->{payload}{id}) or fail(2,'invalid_context');$meta_seen=1}
+  claims($event->{payload},$metadata);
+  if($metadata || $turn){$meta_seen && $have_project && $have_session or fail(2,'invalid_context')}
+  push @context,$meta_seen && $have_project && $have_session;
+}
+$meta_seen && $have_project && $have_session or fail(2,'invalid_context');
+my(@excerpts,%intervals);my $total=0;
+for my $pick(@{$selection->{excerpts}}){
+  keys_are($pick,qw(line pointer start_byte end_byte sha256)) && uint($pick->{line},scalar(@events)) && $pick->{line}>=1 && str($pick->{pointer}) && uint($pick->{start_byte},1048576) && uint($pick->{end_byte},1048576) && $pick->{end_byte}>$pick->{start_byte} && digest($pick->{sha256}) or fail(2,'invalid_excerpt');
+  my $index=$pick->{line}-1;$context[$index] or fail(2,'invalid_context');my $event=$events[$index];my $payload=$event->{payload};obj($payload) or fail(2,'invalid_excerpt');
+  my($text,$role);my $pointer=$pick->{pointer};my $type=$event->{type};
+  if($type eq 'response_item' && str($payload->{type}) && $payload->{type} eq 'message'){
+    str($payload->{role}) && $payload->{role}=~/\A(?:user|assistant)\z/ && $pointer=~m{\A/payload/content/(0|[1-9][0-9]{0,5})/text\z} && ref($payload->{content}) eq 'ARRAY' or fail(2,'invalid_excerpt');
+    my $part=$payload->{content}[$1];obj($part) && str($part->{type}) && $part->{type}=~/\A(?:input_text|output_text|text)\z/ or fail(2,'invalid_excerpt');$text=$part->{text};$role=$payload->{role};
+  }elsif($type eq 'event_msg' && str($payload->{type}) && $payload->{type}=~/\A(?:user_message|agent_message)\z/ && $pointer eq '/payload/message'){
+    $text=$payload->{message};$role=$payload->{type} eq 'user_message'?'user':'assistant';
+  }elsif($type eq 'response_item' && str($payload->{type}) && $payload->{type}=~/\A(?:function_call_output|custom_tool_call_output)\z/ && $pointer eq '/payload/output'){
+    $text=$payload->{output};$role='tool';
+  }else{fail(2,'invalid_excerpt')}
+  str($text) or fail(2,'invalid_excerpt');my $utf8=bytes($text);my($start,$end)=@{$pick}{qw(start_byte end_byte)};
+  $end<=length($utf8) && $end-$start<=4000 or fail(2,'invalid_excerpt');
+  my $selected=substr($utf8,$start,$end-$start);my $decoded=eval {decode('UTF-8',$selected,FB_CROAK|LEAVE_SRC)};$@ and fail(2,'invalid_excerpt');
+  # Validar também o prefixo torna explícita a fronteira inicial UTF-8.
+  eval {decode('UTF-8',substr($utf8,0,$start),FB_CROAK|LEAVE_SRC)};$@ and fail(2,'invalid_excerpt');
+  sha256_hex($selected) eq $pick->{sha256} or fail(2,'binding_mismatch');
+  my $key="$pick->{line}\0$pointer";for my $old(@{$intervals{$key}//[]}){$start>=$old->[1] || $end<=$old->[0] or fail(2,'invalid_excerpt')}push @{$intervals{$key}},[$start,$end];
+  $total+=length($selected);$total<=32000 or fail(2,'invalid_excerpt');
+  push @excerpts,{snapshot_line=>0+$pick->{line},original_line=>0+$maps[$index]{original_line},line_sha256=>$maps[$index]{sha256},role=>$role,pointer=>$pointer,start_byte=>0+$start,end_byte=>0+$end,sha256=>$pick->{sha256},text=>$decoded};
+}
+my $sources={root_sha256=>sha256_hex($base),snapshot_sha256=>$snapshot_sha,manifest_sha256=>$manifest_sha,selection_sha256=>$selection_sha,session_id_sha256=>$manifest->{session_id_sha256},snapshot_bytes=>length($raw[0]),snapshot_lines=>scalar(@lines)};
+my $id=hash({profile=>'session-review-v1',map{$_=>$sources->{$_}}qw(root_sha256 snapshot_sha256 manifest_sha256 selection_sha256)});
+my $preview={schema_version=>1,kind=>'session-review-preview',id=>$id,status=>'inconclusive',scope=>'single-session',generalization=>'not-demonstrated',human_review_required=>JSON::PP::true,publication=>'unsupported',model_calls=>0,trust=>'untrusted-selected-text',sources=>$sources,limits=>{max_excerpts=>8,max_excerpt_bytes=>4000,max_text_bytes=>32000},excerpt_count=>scalar(@excerpts),text_bytes=>$total,excerpts=>\@excerpts};
+my $relative=".audora/session-review/$id/preview.json";my $destination="$root/$relative";
+for my $dir("$root/.audora","$root/.audora/session-review","$root/.audora/session-review/$id"){
+  checked($dir,1);if(-e $dir){-d $dir or fail(3,'unsafe_output')}
+}
+(-e $destination || -l $destination || -e dirname($destination)) and fail(3,'output_exists');
+# Revalidar fontes antes da primeira escrita; não é sandbox contra escritor externo.
+for my $index(0..2){sha256_hex(read_stable($paths[$index],$caps[$index],$errors[$index])) eq sha256_hex($raw[$index]) or fail(2,'binding_mismatch')}
+my $blob=$j->encode($preview)."\n";
+for my $dir("$root/.audora","$root/.audora/session-review"){
+  if(!-e $dir){mkdir($dir,0700) or fail(3,'output_unavailable')}
+  checked($dir,0);-d $dir or fail(3,'unsafe_output');
+}
+my $dir=dirname($destination);mkdir($dir,0700) or fail(3,(-e $dir?'output_exists':'output_unavailable'));checked($dir,0);
+my $temporary="$dir/.preview-$$.tmp";
+sysopen(my $output,$temporary,O_WRONLY|O_CREAT|O_EXCL,0600) or do {rmdir($dir);fail(3,'output_unavailable')};
+binmode($output);my $good=print $output $blob;$good=close($output) && $good;
+if(!$good){unlink($temporary);rmdir($dir);fail(3,'output_unavailable')}
+# Hard link cria o nome final atomicamente e sem sobrescrever um arquivo existente.
+if(!link($temporary,$destination)){unlink($temporary);rmdir($dir);fail(3,(-e $destination?'output_exists':'output_unavailable'))}
+unlink($temporary) or fail(3,'output_unavailable');
+emit({schema_version=>1,status=>'prepared',id=>$id,preview=>$relative,excerpt_count=>scalar(@excerpts),text_bytes=>$total,human_review_required=>JSON::PP::true,publication=>'unsupported'},0);
+PERL

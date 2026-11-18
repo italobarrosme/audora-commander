@@ -3,6 +3,8 @@
 > Reference da skill `validate`, lida só quando o trabalho aprovado entra na
 > main (merge ou commit direto). O roteador (`../SKILL.md`) segue valendo.
 
+Proveniência ativada: ler `../../memory/references/proveniencia.md` antes do sync.
+
 **A ordem importa**: o índice e a pasta têm de ficar coerentes a cada passo,
 senão `memory-validate` bloqueia a próxima escrita.
 

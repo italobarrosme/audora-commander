@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# Doctor de distribuição: somente leitura. Manifesto esperado vem do operador.
+# Não executa hooks do alvo nem consulta configuração pessoal de harnesses.
+doctor_path="${BASH_SOURCE[0]//\\//}"
+AUDORA_DOCTOR_STORE="$(cd "$(dirname "$doctor_path")" && pwd)/memory-store"
+export AUDORA_DOCTOR_STORE
+if ! command -v perl >/dev/null 2>&1; then
+  printf '%s\n' '{"schema_version":1,"status":"error","diagnostics":[{"code":"missing_runtime","message":"Perl indisponível"}]}'
+  exit 3
+fi
+if ! perl -MJSON::PP -MDigest::SHA -MFile::Find -MCwd -MGetopt::Long -MEncode -MFcntl -e 1 2>/dev/null; then
+  printf '%s\n' '{"schema_version":1,"status":"error","diagnostics":[{"code":"missing_runtime","message":"módulos core de Perl indisponíveis"}]}'
+  exit 3
+fi
+exec perl -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA=sha256_hex -MFile::Find -MFile::Spec -MCwd=abs_path -MGetopt::Long=GetOptionsFromArray -MEncode=decode,FB_CROAK -MFcntl=O_RDONLY,S_ISDIR,S_ISREG,S_ISLNK - "$@" <<'PERL'
+use utf8;
+my @roots = qw(.claude-plugin agents hooks skills templates install.cmd install.sh);
+my @required = (
+  '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json',
+  'install.cmd', 'install.sh', 'agents/revisor.md', 'agents/curador.md',
+  (map { "skills/$_/SKILL.md" } qw(audora-commander memory scope plan execute e2e validate debug cleanup)),
+  (map { "skills/memory/references/$_" } qw(bootstrap.md registrar-no.md compactar.md versionamento.md consultar.md proveniencia.md transacoes.md dreaming.md permissoes.md session-review.md)),
+  (map { "skills/validate/references/$_" } qw(sync.md revisao-adversarial.md fechamento-light.md decisoes-vivas.md)),
+  (map { "hooks/$_" } qw(hooks.json session-start run-hook.cmd memory-guard memory-validate anuncio-guard gate cleanup cleanup-managed versionamento doctor memory-query memory-provenance trace-normalize memory-store dream dream-executor dream-publication-lib.pl session-review)),
+  'templates/distribution-manifest.json', 'templates/harness-capabilities.json',
+  (map { "templates/$_" } qw(memory-event-schema.json memory-snapshot-schema.json trace-event-schema.json trace-manifest-schema.json trace-policy.json)),
+  (map { "templates/$_" } qw(memory-transaction-schema.json dream-run-schema.json dream-finding-schema.json dream-proposal-schema.json dream-policy.json dream-evaluation-schema.json dream-evaluation-profile.json dream-pilot-plan-schema.json)),
+  'templates/memory-policy.json',
+  (map { "hooks/$_" } qw(dream-codex dream-codex.mjs dream-codex-profile.pl)),
+  (map { "templates/$_" } qw(dream-codex-profile.json dream-run-codex-schema.json dream-pilot-codex-schema.json dream-evaluation-codex-schema.json)),
+  (map { "templates/$_" } qw(session-review-selection-schema.json session-review-preview-schema.json)),
+  (map { "templates/$_" } qw(MEMORY-template.md no-template.md aprendizados-template.md decisoes-vivas-template.md plano-template.md bloco-fechamento-template.md gate-template.md e2e-infra-template.md fase-subagente-template.md changelog-template.md))
+);
+my $json = JSON::PP->new->utf8->canonical;
+my @diagnostics;
+sub text_utf8 {
+  my ($s) = @_;
+  return $s if utf8::is_utf8($s);
+  my $copy = $s;
+  my $decoded = eval { decode('UTF-8', $copy, FB_CROAK) };
+  return defined $decoded ? $decoded : $s;
+}
+sub issue {
+  my ($code, $path, $message) = @_;
+  my %e = (code => $code, message => $message);
+  $e{path} = ref($path) ? '[invalid path]' : text_utf8($path) if defined $path;
+  push @diagnostics, \%e;
+}
+sub emit { print $json->encode($_[0]), "\n"; exit $_[1]; }
+sub usage {
+  emit({schema_version=>1,status=>'error',diagnostics=>[{code=>'usage',message=>'uso: doctor manifest --root <raiz> | doctor check --root <alvo> --expected <manifesto> [--harness none|claude|codex] | doctor boundary --root <projeto>'}]},3);
+}
+my $command = shift @ARGV // '';
+my ($root_arg, $expected_path, $harness) = ('', '', 'none');
+Getopt::Long::Configure('no_auto_abbrev','no_ignore_case');
+{
+  local $SIG{__WARN__} = sub {};
+  GetOptionsFromArray(\@ARGV, 'root=s'=>\$root_arg, 'expected=s'=>\$expected_path, 'harness=s'=>\$harness) or usage();
+}
+usage() if @ARGV || $root_arg eq '' || ($command ne 'manifest' && $command ne 'check' && $command ne 'boundary');
+usage() if $harness !~ /\A(?:none|claude|codex)\z/;
+usage() if $command eq 'check' && $expected_path eq '';
+usage() if $command ne 'check' && ($expected_path ne '' || $harness ne 'none');
+sub safe_path {
+  my ($p) = @_;
+  return 0 if !defined($p) || ref($p) || $p eq '' || $p =~ m{[\\\x00-\x1f\x7f:]};
+  return 0 if $p =~ m{^/|(?:^|/)\.{1,2}(?:/|$)|//|/$};
+  return 0 unless $p =~ m{\A(?:install\.(?:cmd|sh)|(?:\.claude-plugin|agents|hooks|skills|templates)/.+)\z};
+  return 1;
+}
+sub manifest_digest {
+  my ($files) = @_;
+  return sha256_hex(join('', map { Encode::encode('UTF-8',$_->{path})."\0".$_->{sha256}."\0".$_->{size}."\n" } @$files));
+}
+sub only_keys {
+  my ($d,@allowed)=@_;
+  return 0 unless ref($d) eq 'HASH';
+  my %ok=map { $_=>1 } @allowed;
+  return !grep { !$ok{$_} } keys %$d;
+}
+sub json_nonnegative_integer {
+  my ($value)=@_;
+  return defined($value) && !ref($value) && $json->encode($value) =~ /\A(?:0|[1-9][0-9]*)\z/;
+}
+sub schema_one {
+  my ($value)=@_;
+  return defined($value) && $json->encode($value) eq '1';
+}
+sub read_bytes {
+  my ($path, $label, $external) = @_;
+  my @before = lstat($path);
+  if (!@before || !-f _ || -l _) {
+    issue($external ? 'invalid_expected_manifest' : 'unsafe_file', $label, 'arquivo regular legível requerido');
+    return;
+  }
+  if (!sysopen(my $fh, $path, O_RDONLY)) {
+    issue($external ? 'invalid_expected_manifest' : 'unreadable_file', $label, 'não foi possível abrir arquivo');
+    return;
+  } else {
+    binmode $fh;
+    my @opened = stat($fh);
+    if (!@opened || $opened[0] != $before[0] || $opened[1] != $before[1] || !-f $fh) {
+      close $fh;
+      issue('changed_during_read', $label, 'identidade do arquivo mudou durante abertura');
+      return;
+    }
+    local $/;
+    my $bytes = <$fh>;
+    if (!defined($bytes) && $opened[7] != 0) {
+      close $fh; issue('unreadable_file', $label, 'falha ao ler arquivo'); return;
+    }
+    $bytes //= '';
+    my @after = stat($fh);
+    close $fh;
+    if (!@after || $after[7] != $opened[7] || $after[9] != $opened[9]) {
+      issue('changed_during_read', $label, 'arquivo mudou durante leitura'); return;
+    }
+    return $bytes;
+  }
+}
+my $expected;
+if ($command eq 'check') {
+  my $raw = read_bytes($expected_path, undef, 1);
+  $expected = eval { decode_json($raw // '') };
+  if (!defined($raw) || ref($expected) ne 'HASH') {
+    issue('invalid_expected_manifest', undef, 'manifesto esperado não contém JSON válido');
+    emit({schema_version=>1,status=>'invalid',integrity=>'invalid',diagnostics=>\@diagnostics},2);
+  }
+  my $bad = 0;
+  $bad = 1 unless only_keys($expected,qw(schema_version generated_by package inventory_roots normalization files digest));
+  $bad = 1 unless schema_one($expected->{schema_version}) && ($expected->{generated_by}//'') eq 'audora-doctor/1';
+  $bad = 1 unless ($expected->{normalization}//'') eq 'utf8-crlf-to-lf';
+  $bad = 1 unless only_keys($expected->{package},qw(name version)) && ($expected->{package}{name}//'') eq 'audora-commander' && !ref($expected->{package}{version}) && ($expected->{package}{version}//'') =~ /\A\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\z/;
+  $bad = 1 unless ref($expected->{inventory_roots}) eq 'ARRAY' && $json->encode($expected->{inventory_roots}) eq $json->encode(\@roots);
+  $bad = 1 unless ref($expected->{files}) eq 'ARRAY' && @{$expected->{files}};
+  my (%seen, $previous);
+  if (ref($expected->{files}) eq 'ARRAY') {
+    for my $f (@{$expected->{files}}) {
+      if (ref($f) ne 'HASH' || !safe_path($f->{path})) {
+        issue('unsafe_manifest_path', ref($f) eq 'HASH' ? $f->{path} : undef, 'path relativo seguro requerido'); $bad=1; next;
+      }
+      if (!only_keys($f,qw(path sha256 size)) || $seen{$f->{path}}++ || (defined($previous) && $previous ge $f->{path}) || ($f->{sha256}//'') !~ /\A[0-9a-f]{64}\z/ || !json_nonnegative_integer($f->{size})) { $bad=1; }
+      $previous=$f->{path};
+    }
+    $bad=1 if grep { !$seen{$_} } @required;
+    if (!$bad) {
+      $bad=1 unless ($expected->{digest}//'') eq manifest_digest($expected->{files});
+    }
+  }
+  if ($bad) {
+    issue('invalid_expected_manifest', undef, 'schema, inventário obrigatório, ordenação ou digest inválido');
+    emit({schema_version=>1,status=>'invalid',integrity=>'invalid',diagnostics=>\@diagnostics},2);
+  }
+}
+my $root = abs_path($root_arg);
+if (!defined($root) || !-d $root) {
+  issue('invalid_root', undef, 'raiz não é diretório existente');
+  emit({schema_version=>1,status=>'invalid',integrity=>'invalid',diagnostics=>\@diagnostics},2);
+}
+$root =~ s{\\}{/}g;
+$root =~ s{/$}{} unless $root eq '/';
+if($command eq 'boundary') {
+  # Diagnóstico sem probe mutante, sem execução de helper fornecido pelo alvo.
+  my $prefix='docs/audora/provenance/transactions';
+  my $path=$root;my @parts=split m{/},$prefix;my $present=1;
+  for my $i(0..$#parts) {
+    $path.="/$parts[$i]";my @s=lstat($path);
+    if(!@s){if($!{ENOENT}){$present=0;last}issue('control_unavailable',$prefix,'controle não pôde ser inspecionado');emit({schema_version=>1,status=>'error',diagnostics=>\@diagnostics},3)}
+    my $physical=abs_path($path);my($a,$b)=($path,$physical//'');
+    ($a,$b)=(lc($a),lc($b)) if $^O =~ /(?:MSWin32|msys|cygwin)/i;
+    if(S_ISLNK($s[2]) || !S_ISDIR($s[2]) || !defined($physical) || $a ne $b){issue('unsafe_control_path',$prefix,'diretório físico sem aliases requerido');emit({schema_version=>1,status=>'invalid',diagnostics=>\@diagnostics},3)}
+  }
+  my $result={schema_version=>1,status=>'degraded',mode=>$present?'managed-cooperative':'legacy',access_policy=>$present?'unavailable':'not_enabled',enforcement=>'unverified',identity=>'unverified',harness_integration=>'unverified',bypass_probe=>'not_run',publisher_control=>'policy_not_enabled',diagnostics=>[]};
+  if($present) {
+    my $store=$ENV{AUDORA_DOCTOR_STORE};
+    defined($store) && -f $store or emit({schema_version=>1,status=>'error',diagnostics=>[{code=>'missing_inspector',message=>'auxiliar da fonte indisponível'}]},3);
+    open my $pipe,'-|','bash',$store,'policy','--root',$root or emit({schema_version=>1,status=>'error',diagnostics=>[{code=>'inspector_unavailable'}]},3);binmode $pipe;
+    my $out='';while(1){my $n=read($pipe,my $chunk,65536);defined($n) or emit({schema_version=>1,status=>'error',diagnostics=>[{code=>'inspection_failed'}]},3);last unless $n;$out.=$chunk;length($out)<=1048576 or emit({schema_version=>1,status=>'error',diagnostics=>[{code=>'inspection_too_large'}]},3)}
+    my $ok=close $pipe;my $code=$? >> 8;my $d=eval {$json->decode($out)};
+    if(!$ok) {
+      my $error=ref($d) eq 'HASH' && !ref($d->{error}) && ($d->{error}//'') =~ /\A[a-z_]{1,80}\z/ ? $d->{error}:'inspection_failed';
+      push @{$result->{diagnostics}},{code=>$error,message=>'inspeção pura recusada; não houve recuperação automática'};
+      if($code!=1){$result->{status}=$code==2?'invalid':'error';emit($result,$code==2?2:3)}
+    } else {
+      ref($d) eq 'HASH' && schema_one($d->{schema_version}) && ($d->{mode}//'') eq 'managed-cooperative' && ($d->{status}//'') =~ /\A(?:active|not_enabled)\z/ or emit({schema_version=>1,status=>'invalid',diagnostics=>[{code=>'invalid_inspection'}]},2);
+      $result->{access_policy}=$d->{status};
+      if($d->{status} eq 'active') {
+        !ref($d->{policy_sha256}) && ($d->{policy_sha256}//'') =~ /\A[0-9a-f]{64}\z/ or emit({schema_version=>1,status=>'invalid',diagnostics=>[{code=>'invalid_inspection'}]},2);
+        $result->{policy_sha256}=$d->{policy_sha256};$result->{publisher_control}='external_operator_required';
+      }
+    }
+  }
+  emit($result,1);
+}
+sub contained {
+  my ($physical) = @_;
+  return 0 unless defined $physical;
+  $physical =~ s{\\}{/}g;
+  my ($a,$b)=($root,$physical);
+  if ($^O =~ /(?:MSWin32|msys|cygwin)/i) { $a=lc($a); $b=lc($b); }
+  return $b eq $a || index($b,"$a/")==0;
+}
+my @files;
+my %bytes_by_path;
+for my $scope (@roots) {
+  my $start = "$root/$scope";
+  if (!-e $start && !-l $start) { issue('missing_inventory_root',$scope,'superfície obrigatória ausente'); next; }
+  find({no_chdir=>1,follow=>0,wanted=>sub {
+    my $path=$File::Find::name;
+    my $rel=substr($path,length($root)+1);
+    my $name_bytes=$rel;
+    my $display=eval { utf8::is_utf8($rel) ? $rel : decode('UTF-8',$name_bytes,FB_CROAK) };
+    if (!defined $display) {
+      $File::Find::prune=1;
+      issue('invalid_path_encoding',undef,'nome de arquivo ou diretório requer UTF-8 válido');
+      return;
+    }
+    my @st=lstat($path);
+    if (!@st) { issue('unreadable_file',$rel,'não foi possível obter metadados'); return; }
+    if (S_ISLNK($st[2])) {
+      $File::Find::prune=1;
+      issue('unsafe_link',$rel,'links não são suportados em superfícies de distribuição');
+      return;
+    }
+    my $physical=abs_path($path);
+    if (!contained($physical)) {
+      $File::Find::prune=1;
+      issue('unsafe_link',$rel,'caminho físico fica fora da raiz');
+      return;
+    }
+    if (S_ISDIR($st[2])) {
+      if (!opendir(my $dh,$path)) { $File::Find::prune=1; issue('unreadable_directory',$rel,'diretório não pôde ser lido'); }
+      else { closedir $dh; }
+      return;
+    }
+    if (!S_ISREG($st[2])) { issue('unsafe_file',$rel,'somente arquivos regulares são suportados'); return; }
+    if (!safe_path($display)) { issue('unsafe_file',$rel,'nome de arquivo não portátil'); return; }
+    my $bytes=read_bytes($path,$rel,0);
+    return unless defined $bytes;
+    my $copy=$bytes;
+    if (index($bytes,"\0")>=0 || !eval { decode('UTF-8',$copy,FB_CROAK); 1 }) {
+      issue('invalid_text_file',$rel,'distribuição requer arquivos de texto UTF-8'); return;
+    }
+    $bytes =~ s/\r\n/\n/g;
+    $bytes_by_path{$display}=$bytes;
+    push @files,{path=>$display,sha256=>sha256_hex($bytes),size=>length($bytes)};
+  }},$start);
+}
+@files=sort { $a->{path} cmp $b->{path} } @files;
+my %actual=map { $_->{path}=>$_ } @files;
+for my $p (@required) { issue('missing_required_file',$p,'arquivo obrigatório ausente') unless exists $actual{$p}; }
+my %documents;
+for my $p (sort grep { /\.json$/ } keys %bytes_by_path) {
+  my $d=eval { decode_json($bytes_by_path{$p}) };
+  if (ref($d) ne 'HASH') { issue('invalid_json',$p,'objeto JSON válido requerido'); next; }
+  $documents{$p}=$d;
+}
+my $capability_configuration=$documents{'templates/harness-capabilities.json'};
+my $capability_valid=ref($capability_configuration) eq 'HASH' && schema_one($capability_configuration->{schema_version}) && ref($capability_configuration->{harnesses}) eq 'HASH';
+for my $name (qw(claude codex)) {
+  last unless $capability_valid;
+  my $contract=$capability_configuration->{harnesses}{$name};
+  if (ref($contract) ne 'HASH' || ref($contract->{capabilities}) ne 'ARRAY' || !@{$contract->{capabilities}}) { $capability_valid=0; last; }
+  my %ids;
+  for my $c (@{$contract->{capabilities}}) {
+    if (ref($c) ne 'HASH' || !defined($c->{id}) || ref($c->{id}) || $c->{id} !~ /\A[a-z][a-z0-9_]*\z/ || $ids{$c->{id}}++ ||
+        !JSON::PP::is_bool($c->{declared}) || !JSON::PP::is_bool($c->{required}) ||
+        ref($c->{artifacts}) ne 'ARRAY' || grep { !safe_path($_) } @{$c->{artifacts}}) { $capability_valid=0; last; }
+  }
+}
+issue('invalid_capability_contract','templates/harness-capabilities.json','contrato de capacidades inválido') unless $capability_valid;
+sub parse_package_json {
+  my ($p)=@_;
+  return unless exists $bytes_by_path{$p};
+  my $d=eval { decode_json($bytes_by_path{$p}) };
+  if (ref($d) ne 'HASH') { issue('invalid_package_json',$p,'JSON de pacote inválido'); return; }
+  return $d;
+}
+my $plugin=parse_package_json('.claude-plugin/plugin.json');
+my $market=parse_package_json('.claude-plugin/marketplace.json');
+my $version='';
+if ($plugin) {
+  $version=ref($plugin->{version}) ? '' : $plugin->{version}//'';
+  issue('invalid_package_metadata','.claude-plugin/plugin.json','nome ou versão inválidos') unless ($plugin->{name}//'') eq 'audora-commander' && $version =~ /\A\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\z/;
+}
+if ($market) {
+  my @entries=ref($market->{plugins}) eq 'ARRAY' ? grep { ref($_) eq 'HASH' && ($_->{name}//'') eq 'audora-commander' } @{$market->{plugins}} : ();
+  issue('invalid_package_metadata','.claude-plugin/marketplace.json','plugin único e versão correspondente requeridos') unless @entries==1 && ($entries[0]{version}//'') eq $version;
+}
+my $digest=manifest_digest(\@files);
+if ($command eq 'manifest') {
+  if (@diagnostics) { emit({schema_version=>1,status=>'invalid',integrity=>'invalid',diagnostics=>\@diagnostics},2); }
+  emit({schema_version=>1,generated_by=>'audora-doctor/1',package=>{name=>'audora-commander',version=>$version},inventory_roots=>\@roots,normalization=>'utf8-crlf-to-lf',files=>\@files,digest=>$digest},0);
+}
+my %wanted=map { $_->{path}=>$_ } @{$expected->{files}};
+my @missing=sort grep { !exists $actual{$_} } keys %wanted;
+my @unexpected=sort grep { !exists $wanted{$_} } keys %actual;
+my @changed=sort grep { exists $actual{$_} && ($actual{$_}{sha256} ne $wanted{$_}{sha256} || $actual{$_}{size} != $wanted{$_}{size}) } keys %wanted;
+issue('version_mismatch','.claude-plugin/plugin.json','versão diferente do manifesto esperado') if $version ne $expected->{package}{version};
+my $integrity=(@diagnostics || @missing || @unexpected || @changed || $digest ne $expected->{digest}) ? 'invalid' : 'healthy';
+my @capabilities;
+if ($harness ne 'none' && $integrity eq 'healthy') {
+  my $configuration=$capability_configuration;
+  my $contract=ref($configuration) eq 'HASH' && schema_one($configuration->{schema_version}) && ref($configuration->{harnesses}) eq 'HASH' ? $configuration->{harnesses}{$harness} : undef;
+  if (ref($contract) ne 'HASH' || ref($contract->{capabilities}) ne 'ARRAY') {
+    issue('invalid_capability_contract','templates/harness-capabilities.json','contrato do harness ausente ou inválido');
+    $integrity='invalid';
+  } else {
+    for my $c (@{$contract->{capabilities}}) {
+      if (ref($c) ne 'HASH' || !defined($c->{id}) || ref($c->{artifacts}) ne 'ARRAY' || grep { !safe_path($_) } @{$c->{artifacts}}) {
+        issue('invalid_capability_contract','templates/harness-capabilities.json','capacidade inválida');
+        $integrity='invalid'; last;
+      }
+      my @absent=grep { !exists $actual{$_} } @{$c->{artifacts}};
+      push @capabilities,{id=>$c->{id},declared=>$c->{declared}?JSON::PP::true:JSON::PP::false,required=>$c->{required}?JSON::PP::true:JSON::PP::false,artifacts_present=>@absent?JSON::PP::false:JSON::PP::true,missing_artifacts=>\@absent,script_probe=>'not_run',integration=>'unverified',semantics=>$c->{semantics}//'unknown'};
+    }
+  }
+}
+my $status=$integrity eq 'invalid' ? 'invalid' : $harness eq 'none' ? 'healthy' : 'degraded';
+emit({schema_version=>1,status=>$status,integrity=>$integrity,root=>text_utf8($root),plugin_version=>$version,expected_digest=>$expected->{digest},actual_digest=>$digest,missing=>\@missing,unexpected=>\@unexpected,changed=>\@changed,harness=>$harness,capabilities=>\@capabilities,diagnostics=>\@diagnostics},$status eq 'healthy'?0:$status eq 'degraded'?1:2);
+PERL

@@ -3,3 +3,4 @@
 docs/study/
 .env
 tests/evals/results/
+/.audora/

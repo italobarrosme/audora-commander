@@ -26,7 +26,15 @@ printf 'memory-schema: 1\r\n' > "$d/MEMORY.md"
 yes l | head -201 | sed 's/$/\r/' > "$d/PRD.md"
 run_hook memory-guard "$d/PRD.md"; assert_eq 2 "$code" "prd-foto/5 PRD e MEMORY em CRLF → 2"
 echo 'memory-schema: 1' > "$d/MEMORY.md"; yes l | head -201 > "$d/PRD.md"
-run_hook memory-guard "$(cygpath -w "$d/PRD.md")"; assert_eq 2 "$code" "prd-foto/5 caminho Windows → 2"
+case "$(uname -s)" in
+  MINGW*|MSYS*)
+    if command -v cygpath >/dev/null 2>&1; then
+      run_hook memory-guard "$(cygpath -w "$d/PRD.md")"; assert_eq 2 "$code" "prd-foto/5 caminho Windows → 2"
+    else
+      ko 'baseline-verificavel/3 Windows requer cygpath para validar caminho nativo'
+    fi ;;
+  *) echo 'SKIP: prd-foto/5 caminho Windows (cygpath especifico de Git Bash)' ;;
+esac
 mkdir -p "$SP/q"; yes l | head -250 > "$SP/q/PRD.md"
 run_hook memory-guard "$SP/q/PRD.md"; assert_eq 0 "$code" "prd-foto/7 pasta sem MEMORY.md → 0"; assert_empty "$out" "prd-foto/7 sem MEMORY.md em silêncio"
 mkdir -p "$SP/r"; echo '# MEMORY de outra ferramenta' > "$SP/r/MEMORY.md"; yes l | head -250 > "$SP/r/PRD.md"

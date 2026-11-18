@@ -11,27 +11,20 @@ LEI DE FERRO: REQUISITO NÃO ESCRITO NO MEMORY É REQUISITO QUE NÃO EXISTE
 
 **Anuncie ao começar:** "Usando memory para [operação]."
 
-**Schema** (`memory-schema: 1`, linha 1): `MEMORY.md` na raiz é o ÍNDICE
-MESTRE (Propósito + Constituição + Aprendizados + 1 linha rica por nó); o
-corpo de cada nó vive em `docs/audora/memory/<id>.md`. Schemas canônicos em
-`templates/` na raiz do plugin: `MEMORY-template.md` (índice),
-`no-template.md` (arquivo de nó), `decisoes-vivas-template.md`. Nunca
-invente campos. Os hooks `memory-guard` (tetos de linhas) e
-`memory-validate` (índice↔pasta, enum de estado, estado índice↔nó,
-depende-de, ciclo, seções obrigatórias) devolvem exit 2 em escrita que quebra o schema — sem hook, a
-skill confere o mesmo.
+**Schema** (`memory-schema: 1`): `MEMORY.md` é o índice (Propósito,
+Constituição, Aprendizados e linha rica por nó); corpos em
+`docs/audora/memory/<id>.md`. Schemas só em `templates/`:
+`MEMORY-template.md`, `no-template.md`, `decisoes-vivas-template.md`.
+Nunca invente campos. `memory-guard` cobra tetos; `memory-validate` verifica
+índice↔pasta, estado índice↔nó, dependências e ciclos (exit 2).
+Sem hook, a skill confere o mesmo.
 Pastas efêmeras (`docs/audora/specs/`, `planos/`, `e2e/`, `depuracao/`) ficam fora do git: em nó, índice, PRD, CHANGELOG, decisões vivas e aprendizados, cite caminho delas só como texto `local: <caminho>`, nunca link — e nunca no `git add`.
 
-**Raiz do plugin**: scripts auxiliares ficam dois níveis acima do diretório
-base desta skill (o Skill tool imprime esse diretório ao carregar). Ex.:
-`<raiz do plugin>/templates/gate-template.md`.
+**Raiz do plugin**: dois níveis acima desta skill.
 
 ## Onde mora cada operação
 
-Esta skill é um roteador. As operações quentes e curtas estão inline, aqui
-embaixo; as grandes ou raras vivem em `references/`, ao lado deste arquivo, e
-só devem ser lidas quando a operação é de fato usada. **Leia uma reference por
-operação — nunca a pasta inteira.**
+**Leia uma reference por operação — nunca a pasta inteira.**
 
 | operação | onde |
 |---|---|
@@ -42,10 +35,15 @@ operação — nunca a pasta inteira.**
 | registrar-aprendizado | inline |
 | compactar | references/compactar.md |
 | versionamento | references/versionamento.md |
+| consultar (contrato/fallback) | references/consultar.md |
+| proveniência (opt-in) | references/proveniencia.md |
+| transações (opt-in) | references/transacoes.md |
+| dreaming | references/dreaming.md |
+| revisão local | references/session-review.md |
+| permissões (opt-in) | references/permissoes.md |
 
-Uma **reference ausente** ou ilegível não interrompe nada: avise em 1 linha
-qual arquivo faltou e siga a operação pelo que este roteador garante — Lei de
-Ferro, schema e regra de leitura seletiva —, **sem travar a fase**.
+Uma **reference ausente** ou ilegível: avise qual faltou e siga Lei de Ferro,
+schema e leitura seletiva, **sem travar a fase**.
 Instalação sem `references/` é instalação quebrada: avise o humano para
 reinstalar o plugin.
 
@@ -59,10 +57,11 @@ relacionado. Carregue somente:
    índice (título, resumo, keywords, arquivos-chave) e por `depende-de`
    (1 salto).
 
-Consulta estrutural NUNCA carrega corpos — grep resolve:
-- nós in-progress: `grep -l '^estado: in-progress' docs/audora/memory/*.md`
-- quem depende de X: `grep -l 'depende-de:.*X' docs/audora/memory/*.md`
-- decisão durável de área: `grep -i '<termo>' docs/audora/decisoes-vivas.md`
+Consulta estrutural usa `hooks/memory-query index`: só metadados e dependências,
+nunca corpos arquivados. Decisões: `search --source decisions --term "<termo>"`.
+CLI ausente → avisar e ler `references/consultar.md` ANTES do fallback literal.
+Erro do CLI não autoriza contornar validação. Não carregar a reference no caminho normal.
+`managed_revision` → ler `references/transacoes.md` antes de escrever.
 
 **Já carregado nesta sessão** (recorte do `MEMORY.md` lido, sem `/clear`
 nem compactação depois) → reusar do contexto: não reinvocar a skill nem
@@ -77,15 +76,15 @@ reler. Depois de `/clear` ou compactação, recarregar.
 1. `grep -n '^## ' MEMORY.md` → linha de cada seção. Sem `MEMORY.md` →
    **bootstrap** (operação 2), nunca inventar um. Faltou `## Propósito`, `## Constituição`, `## Aprendizados` ou `## Índice de nós` → avisar em 1 linha qual seção faltou, ler o arquivo inteiro e seguir a fase.
 2. Propósito e Constituição: inteiras, Read por `offset`/`limit`.
-3. Aprendizados só por busca em `docs/audora/aprendizados.md` e no
-   `MEMORY.md` (enquanto ele tiver linha de aprendizado); `[invalidado-em:`
-   nunca entra; nada casou → seguir sem aprendizados, sem ler a seção;
-   arquivo ausente não é erro (`-s`):
-   - porta de entrada, termos do pedido: `grep -shiE '^- [0-9-]{10} \| .*(<termo>|<termo>)' docs/audora/aprendizados.md MEMORY.md | grep -vF '[invalidado-em:'`
-   - demais fases, a fase + keywords e arquivos-chave do nó (debug sem nó: termos do sintoma): `grep -shiE '^- [0-9-]{10} \| (<fase> \||.*(<termo>|<termo>))' docs/audora/aprendizados.md MEMORY.md | grep -vF '[invalidado-em:'`
-4. Índice de nós: inteiro na porta de entrada, scope e plan; execute, e2e,
-   validate e debug pegam só a linha do nó e as de `depende-de`:
-   `grep -E '^- (<id>|<dep>) \|' MEMORY.md`.
+3. Buscar em `docs/audora/aprendizados.md` e no legado do `MEMORY.md`;
+   `[invalidado-em:` nunca entra; nada casou → seguir sem aprendizados, sem ler a seção;
+   arquivo ausente não é erro. Termos são literais e repetíveis, fase OU termos:
+   - porta de entrada, termos do pedido: `bash "<raiz do plugin>/hooks/memory-query" search --term "<termo>" --term "<termo>"`
+   - demais fases, a fase + keywords e arquivos-chave do nó (debug sem nó: termos do sintoma): `bash "<raiz do plugin>/hooks/memory-query" search --phase "<fase>" --term "<termo>"`
+   JSON limitado: 20 hits, 2048 caracteres por texto, 64 KiB totais; respeitar `truncated`.
+4. Índice de nós: ativo na porta de entrada, scope e plan; execute, e2e,
+   validate e debug consultam o nó e `depende-de` (1 salto):
+   `bash "<raiz do plugin>/hooks/memory-query" index --id "<id>"` (sem `--id`: ativo).
 5. Read SÓ de `docs/audora/memory/<id>.md` dos nós relacionados.
 6. Constituição sem bullet `gate:` → ofertar UMA vez gerar o gate (etapa
    gate de `references/bootstrap.md`); `gate: recusado` → não reofertar,

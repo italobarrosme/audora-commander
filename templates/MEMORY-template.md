@@ -28,7 +28,7 @@ cumpre, ou documenta exceção no nó.
 
 ## Aprendizados [carga: sempre]
 
-Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, só por grep — skill memory, registrar-aprendizado).
+Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta seletiva — skill memory, carregar-contexto).
 
 ## Índice de nós [carga: sempre]
 

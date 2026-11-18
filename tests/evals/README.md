@@ -66,7 +66,17 @@ total: 4 caso(s) · 1 passou · 1 reprovou · 1 erro de infra · 1 não rodado �
 - **RECUSADO**: o isolamento não pôde ser garantido (plugin extra na sessão,
   sem token no harness, raiz fora de git). Conta como erro de infra.
 - **NÃO RODADO**: o teto de custo parou a rodada.
-- `ISOLAMENTO VIOLADO · git status mudou: …`: o repo do plugin saiu diferente.
+- `ISOLAMENTO VIOLADO · git status mudou: …` ou `snapshot mudou: …`: a raiz
+  protegida saiu diferente. O snapshot compara conteúdo, caminhos, tipos,
+  destinos de symlinks e bit executável onde suportado, inclusive arquivo já
+  modificado cujo status textual permaneceu igual. atime/mtime ficam fora.
+  Falha ao obter/comparar o snapshot é erro de infraestrutura, nunca igualdade.
+
+O inventário inclui arquivos rastreados e não rastreados não ignorados;
+arquivos não rastreados e ignorados, como `.env` local, não são coletados. Nenhum conteúdo é
+restaurado automaticamente para esconder uma divergência. Esse controle
+detecta diferenças entre observações; não é sandbox nem lock contra escrita
+concorrente ou alterações transitórias revertidas antes da comparação.
 
 Mutação: `com a regra 3/3 · sem a regra 1/3 · efeito -67 pp`, ou `sem efeito`
 quando a taxa sem a regra não cai — relatório; o corte é decisão do humano.

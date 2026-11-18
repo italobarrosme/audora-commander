@@ -290,9 +290,9 @@ for f in "$ROOT"/tests/evals*.sh $(find "$ROOT/tests/evals" -type f); do
 done
 # o nome vai por partes para este guarda não se contar
 orq='tests/evals''.sh'
-# o orquestrador é testado em 2 arquivos (o tempo de 1 só estoura o timeout da suíte)
-assert_eq "$(printf 'tests/test-evals-harness.sh\ntests/test-evals.sh')" "$(cd "$ROOT" && grep -lF "$orq" tests/test-*.sh | LC_ALL=C sort)" "evals-comportamento/12 só os testes do orquestrador o citam"
-for t in test-evals.sh test-evals-harness.sh; do
+# Callers offline explícitos; cada um precisa manter CLI falsa e canário.
+assert_eq "$(printf 'tests/test-evals-harness.sh\ntests/test-evals-isolation.sh\ntests/test-evals.sh')" "$(cd "$ROOT" && grep -lF "$orq" tests/test-*.sh | LC_ALL=C sort)" "evals-comportamento/12 só os testes do orquestrador o citam"
+for t in test-evals.sh test-evals-harness.sh test-evals-isolation.sh; do
   assert_eq 1 "$(grep -cF "$orq" "$ROOT/tests/$t")" "evals-comportamento/12 $t chama o orquestrador só por roda_evals"
   assert_contains "$(grep -F "$orq" "$ROOT/tests/$t")" "roda_evals() { bash \"\$ROOT/$orq\" --claude \"\$STUB\"" "evals-comportamento/12 $t: roda_evals sempre com o stub"
   assert_contains "$(cat "$ROOT/tests/$t")" 'assert_no_file "$SP/chamou-claude"' "evals-comportamento/12 $t confere que nenhum claude real rodou"

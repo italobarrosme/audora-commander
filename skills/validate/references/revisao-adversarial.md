@@ -12,6 +12,9 @@ e as regras deste arquivo, instruído a ATACAR: refutar que cada critério foi
 atendido e procurar o que quebra. Autor não revisa a si mesmo. A passagem
 completa e a reverificação usam o mesmo despacho.
 
+O perfil dedicado só lê/busca: provas que exigem execução são produzidas pela
+sessão autora em fixtures e fornecidas como logs, nunca como permissão de publicar.
+
 Demanda com script ou comando de efeito fora do repo (desinstalar pacote,
 mexer na máquina): o revisor só o roda com executáveis falsos no PATH e sem
 os reais — e o prompt do subagente diz isso.

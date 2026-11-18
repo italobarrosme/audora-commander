@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "profile_id": "metadata-only-v1",
+  "configurable": false,
+  "description": "Perfil fixo aplicado por hooks/trace-normalize. Este arquivo documenta o contrato; editá-lo não relaxa o executável. Ingestão exige ação explícita por projeto e fontes selecionadas.",
+  "ingestion_mode": "rebuild-selected",
+  "external_sources": "explicit-flag-and-project-validation",
+  "project_validation": "all-present-claims-must-match",
+  "text_excerpts": false,
+  "raw_paths": false,
+  "raw_identifiers": false,
+  "tool_names": ["read", "write", "search", "execute", "delegate", "other"],
+  "usage_scopes": ["message", "interval", "cumulative"],
+  "token_aggregation": "none",
+  "root_session_inference": false,
+  "output_directory": ".audora/traces/",
+  "limits": {
+    "sources": 32,
+    "source_bytes": 16777216,
+    "line_bytes": 1048576,
+    "lines_total": 100000,
+    "corpus_bytes": 16777216,
+    "gaps": 10000,
+    "anomalies": 10000,
+    "evidence_per_record": 10000
+  },
+  "limitations": [
+    "Corpus não prova completude do histórico nem identidade autenticada.",
+    "Hashes identificam bytes; logs originais selecionados ficam fora do corpus.",
+    "Rebuild com subconjunto substitui corpus anterior pelo subconjunto.",
+    "Verificações de caminho e estabilidade não constituem sandbox contra escritor concorrente.",
+    "Rename evita publicação parcial do arquivo; não oferece lock entre escritores nem garantia de fsync."
+  ]
+}

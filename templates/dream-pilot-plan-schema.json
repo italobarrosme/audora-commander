@@ -1,0 +1,50 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://audora.local/schemas/dream-pilot-plan-schema.json",
+  "title":"Plano manual de piloto Dreaming, sem autorização de execução",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","id","kind","status","execution_authorized","execution_ready","binding","snapshot","policy","coverage","budget","cli","models","steps","blockers","diagnostics","trust"],
+  "properties":{
+    "schema_version":{"const":1},"id":{"$ref":"#/$defs/hash"},"kind":{"const":"dream-pilot-plan"},
+    "status":{"enum":["planning-only","blocked"]},"execution_authorized":{"const":false},"execution_ready":{"const":false},"trust":{"const":"planning-only-unverified"},
+    "binding":{"type":"object","additionalProperties":false,"required":["root_sha256","corpus_sha256","corpus_bytes","plugin_sha256","plugin_normalization","plugin_inventory_scope","runner_sha256","runner_files"],"properties":{
+      "root_sha256":{"$ref":"#/$defs/hash"},"corpus_sha256":{"$ref":"#/$defs/hash"},"corpus_bytes":{"type":"integer","minimum":0,"maximum":16777216},
+      "plugin_sha256":{"$ref":"#/$defs/hash"},"plugin_normalization":{"const":"utf8-crlf-to-lf"},"plugin_inventory_scope":{"const":"full-distribution"},"runner_sha256":{"$ref":"#/$defs/nullableHash"},
+      "runner_files":{"type":"object","additionalProperties":false,"required":["tests/dream-evals.sh","tests/dream-evals-lib.sh"],"properties":{"tests/dream-evals.sh":{"$ref":"#/$defs/nullableHash"},"tests/dream-evals-lib.sh":{"$ref":"#/$defs/nullableHash"}}}
+    }},
+    "snapshot":{"type":"object","additionalProperties":false,"required":["mode","base_revision","selected_files_sha256","targets","total_bytes","consistency"],"properties":{
+      "mode":{"enum":["managed-cooperative","legacy-stable-files"]},"base_revision":{"$ref":"#/$defs/hash"},"selected_files_sha256":{"$ref":"#/$defs/hash"},"total_bytes":{"type":"integer","minimum":0,"maximum":262144},"consistency":{"enum":["cooperative-ledger-revision","stable-per-file-only"]},
+      "targets":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","additionalProperties":false,"required":["path","sha256","bytes"],"properties":{"path":{"type":"string"},"sha256":{"$ref":"#/$defs/nullableHash"},"bytes":{"type":"integer","minimum":0,"maximum":65536}}}}
+    }},
+    "policy":{"type":"object","additionalProperties":false,"required":["status","sha256","identity","enforcement"],"properties":{"status":{"enum":["active","not_enabled"]},"sha256":{"$ref":"#/$defs/nullableHash"},"identity":{"const":"unverified"},"enforcement":{"const":"unverified"}}},
+    "coverage":{"type":"object","additionalProperties":false,"required":["eligible_total","analyzed_events","eligible_root_sessions","excluded_events","max_matching_root_support","truncated"],"properties":{
+      "eligible_total":{"type":"integer","minimum":0,"maximum":2000},"analyzed_events":{"type":"integer","minimum":0,"maximum":80},"eligible_root_sessions":{"type":"integer","minimum":0,"maximum":80},"excluded_events":{"type":"integer","minimum":0,"maximum":2000},"max_matching_root_support":{"type":"integer","minimum":0,"maximum":80},"truncated":{"type":"boolean"}
+    }},
+    "budget":{"type":"object","additionalProperties":false,"required":["currency","unit","generation","evaluation","total_requested_usd","billing_enforced","timeout_seconds_per_call"],"properties":{
+      "currency":{"const":"USD"},"unit":{"const":"0.0001"},"billing_enforced":{"const":false},"total_requested_usd":{"type":"string","pattern":"^(?:0|[1-9][0-9]{0,4})\\.[0-9]{4}$"},"timeout_seconds_per_call":{"type":"integer","minimum":1,"maximum":300},
+      "generation":{"type":"object","additionalProperties":false,"required":["requested_usd","max_calls","scope"],"properties":{"requested_usd":{"$ref":"#/$defs/usd"},"max_calls":{"type":"integer","minimum":1,"maximum":5},"scope":{"const":"generation-run"}}},
+      "evaluation":{"type":"object","additionalProperties":false,"required":["requested_usd","max_calls","scope"],"properties":{"requested_usd":{"$ref":"#/$defs/usd"},"max_calls":{"const":18},"scope":{"const":"single-proposal-comparison"}}}
+    }},
+    "cli":{"type":"object","additionalProperties":false,"required":["requested","compatibility","identity","key_presence"],"properties":{"requested":{"type":"string","minLength":1},"compatibility":{"const":"not_probed"},"identity":{"const":"unverified"},"key_presence":{"const":"not_inspected"}}},
+    "models":{"type":"object","additionalProperties":false,"required":["generation","evaluation"],"properties":{
+      "generation":{"type":"object","additionalProperties":false,"required":["requested","identity","resolved"],"properties":{"requested":{"const":"sonnet"},"identity":{"const":"sonnet-alias-unverified"},"resolved":{"type":"array","maxItems":0}}},
+      "evaluation":{"type":"object","additionalProperties":false,"required":["requested","identity","resolved"],"properties":{"requested":{"type":"string","pattern":"^claude-[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{8}$"},"identity":{"const":"operator-supplied-unverified"},"resolved":{"type":"array","maxItems":0}}}
+    }},
+    "steps":{"type":"object","additionalProperties":false,"required":["generation","evaluation","publication"],"properties":{
+      "generation":{"type":"object","additionalProperties":false,"required":["argv","authorization_required"],"properties":{"argv":{"type":"array","minItems":1,"items":{"type":"string"}},"authorization_required":{"const":true}}},
+      "evaluation":{"type":"object","additionalProperties":false,"required":["argv","authorization_required","runner","known_options","required_inputs"],"properties":{
+        "argv":{"type":"null"},"authorization_required":{"const":true},"runner":{"type":"string"},"required_inputs":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/input"}},
+        "known_options":{"type":"object","additionalProperties":false,"required":["root","corpus","model","claude_bin","max_budget_usd","timeout_seconds"],"properties":{"root":{"type":"string"},"corpus":{"type":"string"},"model":{"type":"string"},"claude_bin":{"type":"string"},"max_budget_usd":{"$ref":"#/$defs/usd"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":300}}}
+      }},
+      "publication":{"type":"object","additionalProperties":false,"required":["argv","authorization_required","separate_approval_required","required_inputs"],"properties":{"argv":{"type":"null"},"authorization_required":{"const":true},"separate_approval_required":{"const":true},"required_inputs":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/input"}}}}
+    }},
+    "blockers":{"type":"array","items":{"$ref":"#/$defs/diagnostic"}},"diagnostics":{"type":"array","items":{"$ref":"#/$defs/diagnostic"}}
+  },
+  "$defs":{
+    "hash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"nullableHash":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/hash"}]},
+    "usd":{"type":"string","pattern":"^(?:0|[1-9][0-9]{0,3})\\.[0-9]{4}$","not":{"const":"0.0000"}},
+    "diagnostic":{"type":"object","additionalProperties":false,"required":["code","message"],"properties":{"code":{"type":"string","minLength":1},"message":{"type":"string","minLength":1}}},
+    "input":{"type":"object","additionalProperties":false,"required":["source","requirement"],"properties":{"option":{"enum":["--proposal-file","--generation-run"]},"source":{"enum":["generation","evaluation","operator"]},"requirement":{"type":"string","minLength":1}}}
+  },
+  "$comment":"id = SHA256 do JSON UTF8 canônico de todo o plano sem id. base_revision é a revisão gerenciada E7 quando houver store; selected_files_sha256 cobre somente os alvos selecionados. O plano não é recibo financeiro, prova de identidade ou autorização; política/store ausentes nunca são criados. O manifesto cobre a distribuição inteira do doctor e os runners de tests são vinculados separadamente."
+}

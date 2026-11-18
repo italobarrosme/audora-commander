@@ -20,6 +20,13 @@ desfazer) mora no script `hooks/cleanup` da **raiz do plugin** — dois níveis
 acima do diretório base desta skill (o Skill tool imprime esse diretório ao
 carregar). O julgamento semântico fica aqui. Rode tudo na raiz do projeto.
 
+**Modo gerenciado E5:** com transactions/store.json ou estado transacional
+parcial, não usar o fluxo legado abaixo. Ler a reference da skill memory
+`references/permissoes.md`: managed-plan/managed-apply usam request canônico,
+aprovação externa e CAS, sem Git. Artefatos efêmeros não são suportados nesse
+caminho. A aprovação do lote não autoriza Git implicitamente; publicação é
+ação do operador, nunca efeito de uma proposta ou do revisor.
+
 ## O que a varredura acha
 
 | tipo | o que é |

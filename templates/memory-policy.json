@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:audora:memory-policy:1",
+  "title": "Política cooperativa e controles externos da memória",
+  "$ref": "#/$defs/policy",
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "hashOrNull": {"oneOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+    "principal": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+    "policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "mode", "principals"],
+      "properties": {
+        "schema_version": {"const": 1}, "mode": {"const": "managed-cooperative"},
+        "principals": {
+          "type": "object", "minProperties": 1, "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/principal"},
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "required": ["role", "nodes"],
+            "properties": {
+              "role": {"enum": ["agent", "curator", "reviewer"]},
+              "nodes": {"type": "array", "maxItems": 128, "uniqueItems": true,
+                "items": {"type": "string", "maxLength": 256, "pattern": "^docs/audora/memory/[^/\\\\:]+\\.md$"}}
+            }
+          }
+        }
+      },
+      "$comment": "Runtime limita 128 atribuições totais, unicidade caseless e um dono por nó; nós só para role agent. operator é reservado e perfis curator/curador/reviewer/revisor não podem virar agentes escritores. Declaração de principal não autentica identidade."
+    },
+    "approval": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "approved", "operation", "base_revision", "policy_sha256", "request_digest"],
+      "properties": {
+        "schema_version": {"const": 1}, "approved": {"const": true},
+        "operation": {"enum": ["publish", "publish-proposal", "rollback", "policy-update"]},
+        "base_revision": {"$ref": "#/$defs/hash"},
+        "policy_sha256": {"$ref": "#/$defs/hash"},
+        "request_digest": {"$ref": "#/$defs/hash"}
+      },
+      "$comment": "Arquivo selecionado fora do projeto é controle fornecido pelo operador, não aprovação humana autenticada. Binding normaliza base, política e estado antes/depois; policy-update inclui digest da política nova."
+    },
+    "marker": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "kind", "activation_revision", "genesis_receipt"],
+      "properties": {"schema_version": {"const": 1}, "kind": {"const": "memory-policy"}, "activation_revision": {"$ref": "#/$defs/hash"}, "genesis_receipt": {"$ref": "#/$defs/hash"}}
+    },
+    "active": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "receipt_sha256"],
+      "properties": {"schema_version": {"const": 1}, "receipt_sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "kind", "operation", "previous_receipt", "previous_policy_sha256", "policy_sha256", "base_revision", "approval_sha256", "trust", "verified"],
+      "properties": {
+        "schema_version": {"const": 1}, "kind": {"const": "policy-receipt"},
+        "operation": {"enum": ["policy-enable", "policy-update"]},
+        "previous_receipt": {"$ref": "#/$defs/hashOrNull"}, "previous_policy_sha256": {"$ref": "#/$defs/hashOrNull"},
+        "policy_sha256": {"$ref": "#/$defs/hash"}, "base_revision": {"$ref": "#/$defs/hash"},
+        "approval_sha256": {"$ref": "#/$defs/hashOrNull"},
+        "trust": {"const": "operator-supplied-unverified"}, "verified": {"const": false}
+      },
+      "$comment": "Somente a cadeia selecionada por active.json é ativa; receipt órfão pode ser preparação interrompida e não prova ativação concluída."
+    },
+    "authorization": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "policy_sha256", "principal", "operation", "request_digest", "approval_sha256", "trust", "verified"],
+      "properties": {
+        "schema_version": {"const": 1}, "policy_sha256": {"$ref": "#/$defs/hash"},
+        "principal": {"$ref": "#/$defs/principal"}, "operation": {"enum": ["change", "publish", "publish-proposal", "rollback"]},
+        "request_digest": {"$ref": "#/$defs/hash"}, "approval_sha256": {"$ref": "#/$defs/hashOrNull"},
+        "trust": {"enum": ["assigned-node", "operator-supplied-unverified"]}, "verified": {"const": false},
+        "qualification": {"$ref": "memory-transaction-schema.json#/$defs/qualification"}
+      },
+      "$comment": "Authorization é persistida no intent antes de aplicar. Runtime valida política histórica referenciada, escopo e binding; não declara autenticação ou isolamento do sistema operacional."
+    }
+  },
+  "$comment": "Este arquivo é schema, não instância de política para copiar/ativar. Todo controle é cooperativo: Bash irrestrito pode contornar gateway ou falsificar claims; enforced-verified exige boundary externo fora desta entrega."
+}

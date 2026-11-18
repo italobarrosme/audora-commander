@@ -1,0 +1,25 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://audora.local/schemas/dream-run-schema.json",
+  "title":"Lote local Dreaming e marcadores de chamadas",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","id","status","identity","snapshot_mode","calls","proposals","coverage","publication","trust"],
+  "properties":{
+    "schema_version":{"const":1},"id":{"$ref":"dream-finding-schema.json#/$defs/hash"},
+    "status":{"enum":["running","complete","partial","inconclusive","unknown-outcome"]},
+    "snapshot_mode":{"enum":["managed-cooperative","legacy-stable-files"]},
+    "identity":{"type":"object","additionalProperties":false,"required":["schema_version","root_sha256","corpus_sha256","memory_revision","memory","policy","prompt_sha256","orchestrator_sha256","executor","max_calls","timeout_seconds","max_budget_usd","nonce"],"properties":{
+      "schema_version":{"const":1},"root_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},"corpus_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},"memory_revision":{"$ref":"dream-finding-schema.json#/$defs/hash"},"prompt_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},"orchestrator_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},
+      "memory":{"type":"object","minProperties":1,"maxProperties":4,"additionalProperties":{"type":"object","additionalProperties":false,"required":["sha256","text"],"properties":{"sha256":{"oneOf":[{"type":"null"},{"$ref":"dream-finding-schema.json#/$defs/hash"}]},"text":{"type":"string","maxLength":65536}}}},
+      "policy":{"type":"object","additionalProperties":false,"required":["version","shards","events_per_shard","metadata_only","publish"],"properties":{"version":{"const":1},"shards":{"const":4},"events_per_shard":{"const":20},"metadata_only":{"const":true},"publish":{"const":false}}},
+      "executor":{"type":"object","additionalProperties":false,"required":["adapter_version","mode","model","cli","offline_sha256"],"properties":{"adapter_version":{"const":"1.0.0"},"mode":{"enum":["offline","claude-bare"]},"model":{"enum":["offline-static","sonnet-alias-unverified"]},"cli":{"type":"string"},"offline_sha256":{"oneOf":[{"type":"null"},{"$ref":"dream-finding-schema.json#/$defs/hash"}]}}},
+      "max_calls":{"type":"integer","minimum":1,"maximum":5},"timeout_seconds":{"type":"integer","minimum":1,"maximum":300},"max_budget_usd":{"type":"string","pattern":"^[0-9]+(\\.[0-9]+)?$"},"nonce":{"type":"string","maxLength":64,"pattern":"^[A-Za-z0-9._-]*$"}
+    }},
+    "calls":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["id","role","state","request_sha256"],"properties":{"id":{"$ref":"dream-finding-schema.json#/$defs/hash"},"role":{"enum":["curator","reviewer"]},"state":{"enum":["inflight","completed","invalid-response","unknown-outcome"]},"request_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},"response_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"}}}},
+    "proposals":{"type":"integer","minimum":0,"maximum":40},
+    "coverage":{"type":"object","additionalProperties":false,"required":["eligible_total","analyzed_events","eligible_root_sessions","excluded_events","truncated"],"properties":{"eligible_total":{"type":"integer","minimum":0,"maximum":2000},"analyzed_events":{"type":"integer","minimum":0,"maximum":80},"eligible_root_sessions":{"type":"integer","minimum":0,"maximum":80},"excluded_events":{"type":"integer","minimum":0,"maximum":2000},"truncated":{"type":"boolean"}}},
+    "publication":{"const":"unsupported"},"trust":{"const":"untrusted-model-proposals"},
+    "findings_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"},"proposals_sha256":{"$ref":"dream-finding-schema.json#/$defs/hash"}
+  },
+  "$comment":"run.id é digest de identity; chamadas inflight são persistidas antes do dispatch. Replay nunca retoma automaticamente. Arquivos operacionais não são evidência autenticada nem memória canônica."
+}

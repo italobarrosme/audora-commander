@@ -1,13 +1,28 @@
 #!/usr/bin/env bash
 # Script auxiliar da skill cleanup (chamado via Bash pela skill; NÃO é hook do harness).
 # Uso: cleanup varrer [--orfao <id>=<motivo>]... | contar | aplicar <lote>
-# Sempre na raiz do projeto (cwd). varrer/contar só leem; aplicar aplica o lote
-# aprovado num commit só e desfaz tudo se algo falhar.
+# Sem store, na raiz do projeto (cwd): aplicar usa o contrato Git legado.
+# Com store: managed-plan/managed-apply --root R --request Q [--approval-file E]
+# usam somente o gateway e recusam fallback ao caminho legado.
 # Contrato completo: docs do nó skill-cleanup / skills/cleanup/SKILL.md.
 set -uo pipefail
 here="${0//\\//}"
 CLEANUP_DIR="$(cd "$(dirname "$here")" && pwd)" || exit 1
 export CLEANUP_DIR
+# O modo gerenciado é uma entrada explícita, antes de qualquer probe Git.
+case "${1:-}" in
+  managed-plan|managed-apply)
+    if [ ! -f "$CLEANUP_DIR/cleanup-managed" ]; then
+      printf '%s\n' '{"schema_version":1,"error":"managed_runtime_unavailable"}'
+      exit 3
+    fi
+    exec bash "$CLEANUP_DIR/cleanup-managed" "$@" ;;
+esac
+# Até uma ativação incompleta bloqueia o caminho legado e seu rollback Git.
+if [ -e docs/audora/provenance/transactions ] || [ -L docs/audora/provenance/transactions ]; then
+  printf '%s\n' '{"schema_version":1,"error":"managed_cleanup_required","required_commands":["managed-plan","managed-apply"],"enforcement":"unverified"}'
+  exit 1
+fi
 exec perl -x "$CLEANUP_DIR/$(basename "$here")" "$@"
 
 #!perl

@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Proveniência opt-in e pós-fato. Não altera alvos nem autentica declarações.
+if ! command -v perl >/dev/null 2>&1 || ! perl -MJSON::PP -MDigest::SHA -MCwd -MEncode -MFcntl -MFile::Spec -MFile::Basename -e 1 >/dev/null 2>&1; then
+  printf '%s\n' '{"schema_version":1,"error":"runtime_unavailable"}'
+  exit 3
+fi
+exec perl -MJSON::PP -MDigest::SHA=sha256_hex -MCwd=abs_path -MEncode=decode,encode,FB_CROAK,LEAVE_SRC -MFcntl=:DEFAULT -MFile::Spec -MFile::Basename=dirname - "$@" <<'PERL'
+use strict;
+use warnings;
+binmode STDOUT;
+my $json=JSON::PP->new->canonical->utf8;
+sub emit { print $json->encode($_[0]),"\n"; exit $_[1]; }
+sub fail { emit({schema_version=>1,error=>$_[1]},$_[0]); }
+sub keys_are {
+  my ($v,@keys)=@_; return 0 unless ref($v) eq 'HASH';
+  return join(',',sort keys %$v) eq join(',',sort @keys);
+}
+sub string { defined($_[0]) && !ref($_[0]) && $json->encode($_[0]) =~ /\A"/ }
+sub hash_or_null { !defined($_[0]) || (string($_[0]) && $_[0] =~ /\A[0-9a-f]{64}\z/) }
+sub same { $json->encode($_[0]) eq $json->encode($_[1]) }
+sub boolean { JSON::PP::is_bool($_[0]) }
+sub target_path {
+  my ($p)=@_; return 0 unless string($p) && length($p)<=256;
+  return 1 if $p =~ /\A(?:MEMORY|PRD|CHANGELOG)\.md\z/;
+  return 1 if $p =~ m{\Adocs/audora/(?:aprendizados|decisoes-vivas)\.md\z};
+  return $p =~ m{\Adocs/audora/(?:memory|arquivo)/[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,127}\.md\z}u ? 1:0;
+}
+sub text_arg {
+  my $s=eval {decode('UTF-8',$_[0],FB_CROAK|LEAVE_SRC)};
+  defined($s) && $s !~ /[\x00-\x1f\x7f]/ or fail(2,'invalid_argument'); return $s;
+}
+my $command=shift(@ARGV)//'';
+$command =~ /\A(?:capture|record|observe|verify)\z/ or fail(2,'usage');
+my ($root_arg,$before,$actor,$session)=('.',undef,'unknown',undef);
+my (@targets,@evidence,%seen_options);
+while(@ARGV) {
+  my $option=shift @ARGV;
+  $option =~ /\A--(?:root|before|actor|session-id|target|evidence-sha256)\z/ && @ARGV or fail(2,'usage');
+  my $value=shift @ARGV;
+  $seen_options{$option}++ && $option ne '--target' && $option ne '--evidence-sha256' and fail(2,'usage');
+  if($option eq '--root') {$root_arg=$value}
+  elsif($option eq '--before') {$before=$value}
+  elsif($option eq '--actor') {$actor=$value}
+  elsif($option eq '--session-id') {$session=text_arg($value);length($session)<=256 or fail(2,'invalid_session')}
+  elsif($option eq '--target') {push @targets,text_arg($value)}
+  else {push @evidence,$value}
+}
+if($command eq 'record') {
+  defined($before) && !@targets && $actor =~ /\A(?:human|agent|unknown)\z/ or fail(2,'usage');
+} else {
+  !defined($before) && !$seen_options{'--actor'} && !defined($session) && !@evidence or fail(2,'usage');
+  ($command eq 'verify' ? !@targets : @targets) or fail(2,'usage');
+}
+@targets<=200 && @evidence<=32 or fail(2,'limit');
+my %unique; for(@targets) {target_path($_) && !$unique{$_}++ or fail(2,'invalid_target')}
+@targets=sort @targets;
+%unique=(); for(@evidence) {defined($_) && /\A[0-9a-f]{64}\z/ && !$unique{$_}++ or fail(2,'invalid_evidence')}
+@evidence=sort @evidence;
+my $root=abs_path($root_arg);
+defined($root) && -d $root or fail(3,'invalid_root');
+my $windows=$^O =~ /\A(?:MSWin32|msys|cygwin)\z/i;
+sub path_equal { $windows ? lc($_[0]) eq lc($_[1]) : $_[0] eq $_[1] }
+# Cada ancestral existente deve permanecer fisicamente na posição esperada.
+# Isso recusa links/junctions, inclusive internos. Não é sandbox contra TOCTOU.
+sub safe_path {
+  my ($relative,$create)=@_; my $path=$root;
+  my @parts=split m{/},$relative;
+  for my $i (0..$#parts) {
+    my $part=encode('UTF-8',$parts[$i]); $path.="/$part";
+    my @st=lstat($path);
+    if(!@st) {
+      $!{ENOENT} or fail(3,'path_unavailable');
+      if($create && $i<$#parts) { mkdir($path) or fail(3,'cannot_create_directory'); @st=lstat($path); }
+      else { return $path.join('',map {'/'.encode('UTF-8',$_)} @parts[$i+1..$#parts]) if $i<$#parts; return $path; }
+    }
+    !-l _ or fail(3,'unsafe_path');
+    my $real=abs_path($path);
+    defined($real) && path_equal($real,$path) or fail(3,'unsafe_path');
+    $i==$#parts || -d $path or fail(3,'path_not_directory');
+  }
+  return $path;
+}
+sub file_bytes {
+  my ($path,$max,$missing)=@_;
+  my @before=lstat($path);
+  if(!@before) {return undef if $missing && $!{ENOENT}; fail(3,'source_unavailable')}
+  -f _ && !-l _ or fail(3,'source_not_regular');
+  $before[7]<=$max or fail(3,'source_too_large');
+  sysopen(my $fh,$path,O_RDONLY) or fail(3,'source_unavailable'); binmode $fh;
+  my @opened=stat($fh);
+  @opened && $opened[0]==$before[0] && $opened[1]==$before[1] or fail(3,'changed_during_read');
+  my $bytes='';
+  while(1) {my $n=read($fh,my $chunk,65536); defined($n) or fail(3,'source_unavailable'); last unless $n; $bytes.=$chunk; length($bytes)<=$max or fail(3,'source_too_large')}
+  my @after=stat($fh); close($fh) or fail(3,'source_unavailable');
+  my @named=lstat($path);
+  @after && @named && $after[7]==$opened[7] && $after[9]==$opened[9] && $named[0]==$opened[0] && $named[1]==$opened[1] or fail(3,'changed_during_read');
+  return $bytes;
+}
+sub hash_target { my $raw=file_bytes(safe_path($_[0],0),67108864,1); defined($raw)?sha256_hex($raw):undef }
+sub read_json { my $raw=file_bytes($_[0],1048576,0); my $d=eval {$json->decode($raw)}; defined($d) or fail(2,'invalid_json'); return $d }
+sub selected_snapshot {
+  my ($selected)=@_;
+  if($windows) {
+    $selected =~ tr{\\}{/};
+    $selected =~ s{\A([A-Za-z]):/}{'/'.lc($1).'/'}e;
+  }
+  my $path=File::Spec->rel2abs($selected);
+  my $cursor=$path;
+  while(1) {
+    my @st=lstat($cursor); @st or fail(3,'source_unavailable');
+    !-l _ or fail(3,'unsafe_snapshot_path');
+    my $parent=dirname($cursor); last if $parent eq $cursor;
+    $cursor=$parent;
+  }
+  return $path;
+}
+sub valid_target {
+  my ($t)=@_;
+  keys_are($t,qw(path before_sha256 after_sha256 before_known previous_target_event kind)) && target_path($t->{path}) && hash_or_null($t->{before_sha256}) && hash_or_null($t->{after_sha256}) && hash_or_null($t->{previous_target_event}) && boolean($t->{before_known}) && string($t->{kind}) && $t->{kind}=~/\A(?:managed|legacy|drift)\z/;
+}
+sub valid_event {
+  my ($d)=@_;
+  keys_are($d,qw(schema_version kind event_id previous_event operation status principal claims approval publication evidence_sha256 targets)) or return 0;
+  same($d->{schema_version},1) && ($d->{kind}//'') eq 'memory-event' && defined($d->{event_id}) && hash_or_null($d->{event_id}) && hash_or_null($d->{previous_event}) && ($d->{operation}//'') =~ /\A(?:managed|observe)\z/ && ($d->{status}//'') eq 'observed' && ($d->{approval}//'') eq 'unknown' && ($d->{publication}//'') eq 'unverified' or return 0;
+  keys_are($d->{principal},qw(actor session verified)) && ($d->{principal}{actor}//'') eq 'unknown' && ($d->{principal}{session}//'') eq 'unknown' && boolean($d->{principal}{verified}) && !$d->{principal}{verified} or return 0;
+  keys_are($d->{claims},qw(actor session_sha256)) && ($d->{claims}{actor}//'') =~ /\A(?:human|agent|unknown)\z/ && hash_or_null($d->{claims}{session_sha256}) or return 0;
+  ref($d->{evidence_sha256}) eq 'ARRAY' && @{$d->{evidence_sha256}}<=32 && ref($d->{targets}) eq 'ARRAY' && @{$d->{targets}} && @{$d->{targets}}<=200 or return 0;
+  my $prev=''; for my $h (@{$d->{evidence_sha256}}) {defined($h) && hash_or_null($h) && $h gt $prev or return 0; $prev=$h}
+  $prev=''; for my $t (@{$d->{targets}}) {valid_target($t) && $t->{path} gt $prev or return 0; $prev=$t->{path}}
+  my %copy=%$d; delete $copy{event_id};
+  return sha256_hex($json->encode(\%copy)) eq $d->{event_id};
+}
+my (%events,%latest,$head);
+sub load_ledger {
+  %events=();%latest=();$head=undef;
+  my $dir=safe_path('docs/audora/provenance',0);
+  return unless -e $dir;
+  -d $dir or fail(3,'ledger_not_directory');
+  opendir(my $dh,$dir) or fail(3,'ledger_unavailable');
+  my @names=sort grep {$_ ne '.' && $_ ne '..'} readdir($dh); closedir($dh);
+  if(grep {$_ eq 'transactions'} @names) {
+    my $reserved=safe_path('docs/audora/provenance/transactions',0);
+    -d $reserved or fail(3,'invalid_transaction_directory');
+    my $marker=safe_path('docs/audora/provenance/transactions/store.json',0);
+    if(-e $marker) {
+      -f $marker or fail(3,'invalid_store_marker');
+      emit({schema_version=>1,status=>'managed_store_required',error=>'managed_store_required',integrity=>'unverified',required_command=>'memory-store revision/recover'},1);
+    }
+    # Só esta reserva é ignorada. Sua integridade pertence ao gateway E4.
+    @names=grep {$_ ne 'transactions'} @names;
+  }
+  @names<=10000 or fail(2,'ledger_limit');
+  my (%children,%roots);
+  for my $name (@names) {
+    $name =~ /\A([0-9a-f]{64})\.json\z/ or fail(2,'invalid_ledger_entry'); my $id=$1;
+    my $event=read_json(safe_path("docs/audora/provenance/$name",0));
+    valid_event($event) && $event->{event_id} eq $id or fail(2,'invalid_event');
+    $events{$id}=$event;
+    my $parent=$event->{previous_event}//'root';
+    exists($children{$parent}) and fail(2,'ledger_fork'); $children{$parent}=$id;
+  }
+  return unless @names;
+  exists($children{root}) or fail(2,'ledger_missing_root');
+  for my $event (values %events) { !defined($event->{previous_event}) || exists($events{$event->{previous_event}}) or fail(2,'ledger_missing_parent') }
+  my $cursor=$children{root};my %visited;
+  while(defined($cursor)) {
+    $visited{$cursor}++ and fail(2,'ledger_cycle');
+    my $event=$events{$cursor};
+    for my $t (@{$event->{targets}}) {
+      my $prior=$latest{$t->{path}};
+      same($t->{previous_target_event},defined($prior)?$prior->{event_id}:undef) or fail(2,'invalid_target_history');
+      if(defined($prior)) { $t->{before_known} && same($t->{before_sha256},$prior->{after_sha256}) or fail(2,'invalid_target_history') }
+      if($event->{operation} eq 'managed') { $t->{kind} eq 'managed' && $t->{before_known} or fail(2,'invalid_target_history') }
+      else {
+        ($t->{kind} eq 'legacy' && !defined($prior) && !$t->{before_known} && !defined($t->{before_sha256})) || ($t->{kind} eq 'drift' && defined($prior) && $t->{before_known} && !same($t->{before_sha256},$t->{after_sha256})) or fail(2,'invalid_target_history');
+        ($event->{claims}{actor} eq 'unknown' && !defined($event->{claims}{session_sha256}) && !@{$event->{evidence_sha256}}) or fail(2,'invalid_observation_claims');
+      }
+      $latest{$t->{path}}={event_id=>$cursor,after_sha256=>$t->{after_sha256}};
+    }
+    $head=$cursor;$cursor=$children{$cursor};
+  }
+  scalar(keys %visited)==scalar(keys %events) or fail(2,'ledger_disconnected');
+}
+load_ledger();
+my $project=sha256_hex($root);
+if($command eq 'verify') {
+  my @drift;
+  for my $path (sort keys %latest) {my $actual=hash_target($path);push @drift,{path=>$path,expected_sha256=>$latest{$path}{after_sha256},actual_sha256=>$actual} unless same($latest{$path}{after_sha256},$actual)}
+  emit({schema_version=>1,status=>@drift?'drift':'consistent',ledger=>'consistent',head=>$head,events=>scalar(keys %events),drift=>\@drift,mode=>'post-fact-cooperative',identity=>'unverified',recovery=>'hashes-only'},@drift?1:0);
+}
+if($command eq 'capture') {
+  my @values;
+  for my $path (@targets) {
+    my $hash=hash_target($path);my $prior=$latest{$path};
+    !defined($prior) || same($hash,$prior->{after_sha256}) or fail(1,'drift_detected');
+    push @values,{path=>$path,sha256=>$hash,previous_target_event=>defined($prior)?$prior->{event_id}:undef};
+  }
+  emit({schema_version=>1,kind=>'memory-snapshot',project_sha256=>$project,head=>$head,targets=>\@values},0);
+}
+my ($snapshot,@changes,$parent);
+if($command eq 'record') {
+  $snapshot=read_json(selected_snapshot($before));
+  keys_are($snapshot,qw(schema_version kind project_sha256 head targets)) && same($snapshot->{schema_version},1) && ($snapshot->{kind}//'') eq 'memory-snapshot' && ($snapshot->{project_sha256}//'') eq $project && hash_or_null($snapshot->{head}) && ref($snapshot->{targets}) eq 'ARRAY' && @{$snapshot->{targets}} && @{$snapshot->{targets}}<=200 or fail(2,'invalid_snapshot');
+  my $prev='';
+  for my $t (@{$snapshot->{targets}}) {
+    keys_are($t,qw(path sha256 previous_target_event)) && target_path($t->{path}) && $t->{path} gt $prev && hash_or_null($t->{sha256}) && hash_or_null($t->{previous_target_event}) or fail(2,'invalid_snapshot');$prev=$t->{path};
+    push @changes,{path=>$t->{path},before_sha256=>$t->{sha256},after_sha256=>hash_target($t->{path}),before_known=>JSON::PP::true,previous_target_event=>$t->{previous_target_event},kind=>'managed'};
+  }
+  $parent=$snapshot->{head};
+} else {
+  $parent=$head;
+  for my $path (@targets) {
+    my $prior=$latest{$path};my $hash=hash_target($path);
+    next if defined($prior) && same($hash,$prior->{after_sha256});
+    push @changes,{path=>$path,before_sha256=>defined($prior)?$prior->{after_sha256}:undef,after_sha256=>$hash,before_known=>defined($prior)?JSON::PP::true:JSON::PP::false,previous_target_event=>defined($prior)?$prior->{event_id}:undef,kind=>defined($prior)?'drift':'legacy'};
+  }
+}
+my $event={schema_version=>1,kind=>'memory-event',previous_event=>$parent,operation=>$command eq 'record'?'managed':'observe',status=>'observed',principal=>{actor=>'unknown',session=>'unknown',verified=>JSON::PP::false},claims=>{actor=>$actor,session_sha256=>defined($session)?sha256_hex(encode('UTF-8',$session)):undef},approval=>'unknown',publication=>'unverified',evidence_sha256=>\@evidence,targets=>\@changes};
+my $id=sha256_hex($json->encode($event));$event->{event_id}=$id;
+if(exists($events{$id})) {emit({schema_version=>1,status=>'existing',event_id=>$id,publication=>'unverified'},0)}
+if($command eq 'record') {
+  same($parent,$head) or fail(1,'stale_snapshot');
+  for my $t (@changes) {
+    my $prior=$latest{$t->{path}};
+    same($t->{previous_target_event},defined($prior)?$prior->{event_id}:undef) && (!defined($prior) || same($t->{before_sha256},$prior->{after_sha256})) or fail(1,'stale_snapshot');
+  }
+  @changes=() unless grep {!same($_->{before_sha256},$_->{after_sha256})} @changes;
+}
+@changes or emit({schema_version=>1,status=>'unchanged',head=>$head,publication=>'unverified'},0);
+# Nenhum lock: rechecagem detecta mudanças conhecidas, não impede writer alheio.
+my $expected_head=$head;load_ledger();same($expected_head,$head) or fail(1,'ledger_changed');
+my $path=safe_path("docs/audora/provenance/$id.json",1);
+sysopen(my $fh,$path,O_WRONLY|O_CREAT|O_EXCL,0600) or fail(3,'cannot_create_event');
+binmode $fh;
+print {$fh} $json->encode($event),"\n" or fail(3,'event_write_incomplete');
+close($fh) or fail(3,'event_write_incomplete');
+emit({schema_version=>1,status=>'observed',event_id=>$id,publication=>'unverified',mode=>'post-fact-cooperative'},0);
+PERL

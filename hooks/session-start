@@ -5,8 +5,48 @@
 
 set -euo pipefail
 
-contexto="Framework audora-commander ativo. Ao receber demanda de software (criar, alterar, corrigir), invoque a skill \`audora-commander:audora-commander\` ANTES de agir. Memória do produto: MEMORY.md (skill memory). Fluxos de fase: memory, scope, plan, execute, e2e, validate; bug ou comportamento inesperado: debug; sobras do processo (nós órfãos, arquivo morto): cleanup. Instrução direta do usuário vale mais que o framework."
+contexto="Ao receber demanda de software (criar, alterar, corrigir), invoque a skill \`audora-commander:audora-commander\` ANTES de agir. Memória do produto: MEMORY.md (skill memory). Fluxos de fase: memory, scope, plan, execute, e2e, validate; bug ou comportamento inesperado: debug; sobras do processo (nós órfãos, arquivo morto): cleanup. Instrução direta do usuário vale mais que o framework."
+raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-printf '{\n  "hookSpecificOutput": {\n    "hookEventName": "SessionStart",\n    "additionalContext": "%s"\n  }\n}\n' "$contexto"
+# Só metadados locais: sem inventário, hash, doctor ou execução de outro hook.
+# O encoder mantém paths como dados; manifesto inválido não impede o ponteiro.
+if saida="$(perl -MJSON::PP -MEncode - "$raiz" "$contexto" 2>/dev/null <<'PERL'
+use strict;
+use warnings;
+use utf8;
+sub text_utf8 {
+  my ($raw) = @_;
+  return $raw if utf8::is_utf8($raw);
+  my $copy = $raw;
+  my $value = eval { Encode::decode('UTF-8', $copy, Encode::FB_CROAK) };
+  return defined($value) ? $value : $raw;
+}
+my ($root, $pointer) = @ARGV;
+my $version = 'unknown';
+my $manifest = "$root/.claude-plugin/plugin.json";
+if (-f $manifest && !-l $manifest && -s $manifest <= 65536 && open(my $fh, '<:raw', $manifest)) {
+  local $/;
+  my $metadata = eval { decode_json(<$fh> // '') };
+  close $fh;
+  if (ref($metadata) eq 'HASH' && defined($metadata->{version}) && !ref($metadata->{version})
+      && length($metadata->{version}) <= 64
+      && $metadata->{version} =~ /\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?\z/) {
+    $version = $metadata->{version};
+  }
+}
+my $origin = text_utf8($root);
+my $truncated = 0;
+while (length(Encode::encode('UTF-8', $origin)) > 512) { chop $origin; $truncated = 1; }
+$origin .= '[origem truncada]' if $truncated;
+my $context = "Audora disponível (versão $version; origem $origin). Integridade e integração não verificadas. " . text_utf8($pointer);
+my $encoded = JSON::PP->new->utf8->encode($context);
+print "{\n  \"hookSpecificOutput\": {\n    \"hookEventName\": \"SessionStart\",\n    \"additionalContext\": $encoded\n  }\n}\n";
+PERL
+)"; then
+  printf '%s\n' "$saida"
+else
+  # Texto constante e JSON seguro mesmo sem o runtime de metadados.
+  printf '{\n  "hookSpecificOutput": {\n    "hookEventName": "SessionStart",\n    "additionalContext": "Audora disponível (versão unknown; origem unknown). Integridade e integração não verificadas. %s"\n  }\n}\n' "$contexto"
+fi
 
 exit 0

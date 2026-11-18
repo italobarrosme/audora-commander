@@ -30,7 +30,7 @@ checar_revisor() {
       item="$(printf '%s' "$item" | sed 's/([^)]*)//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
       [ -z "$item" ] && continue
       case "$item" in
-        Read|Grep|Glob|Bash) ;;
+        Read|Grep|Glob) ;;
         *) echo "ferramenta proibida: $item" ;;
       esac
     done
@@ -54,9 +54,9 @@ assert_contains "$fm" 'name: revisor' "agentes-dedicados/1 frontmatter tem name"
 assert_contains "$(printf '%s\n' "$fm" | grep -m1 '^description:')" 'revisa e refuta sem alterar nada' \
   "agentes-dedicados/1 descrição diz que revisa e refuta sem alterar nada"
 
-# --- /2 — só leitura, busca e shell ---
-assert_eq 'tools: Read, Grep, Glob, Bash' "$(printf '%s\n' "$fm" | grep -m1 '^tools:')" \
-  "agentes-dedicados/2 tools é allowlist de leitura, busca e shell"
+# --- memoria-permissionada — perfil dedicado sem shell/publicador ---
+assert_eq 'tools: Read, Grep, Glob' "$(printf '%s\n' "$fm" | grep -m1 '^tools:')" \
+  "memoria-permissionada perfil revisor só lê e busca"
 
 # --- /3 — trava do shell na definição do agente ---
 c="$(corpo "$A")"
@@ -68,8 +68,8 @@ assert_eq 'model: inherit' "$(printf '%s\n' "$fm" | grep -m1 '^model:')" "agente
 
 # --- /11 — guarda da suíte: o arquivo real passa, cada mutação reprova ---
 assert_empty "$(checar_revisor "$A")" "agentes-dedicados/11 agente real sem violação"
-for t in Write Edit NotebookEdit Agent Task; do
-  m="$(mutar "tool-$t" "s/^tools: .*/tools: Read, Grep, Glob, Bash, $t/")"
+for t in Write Edit NotebookEdit Agent Task Bash; do
+  m="$(mutar "tool-$t" "s/^tools: .*/tools: Read, Grep, Glob, $t/")"
   assert_contains "$(checar_revisor "$m")" "ferramenta proibida: $t" "agentes-dedicados/11 mutação + $t reprova"
 done
 m="$(mutar sem-tools 's/^tools:.*\n//')"
@@ -79,7 +79,7 @@ assert_contains "$(checar_revisor "$m")" 'model não é inherit' "agentes-dedica
 m="$(mutar sem-trava 's/Trava do shell: .*/Trava do shell: cuidado./')"
 assert_contains "$(checar_revisor "$m")" 'trava ausente' "agentes-dedicados/11 mutação sem trava reprova"
 m="$(mutar bash-restrito 's/^tools: .*/tools: Read, Grep, Glob, Bash(git status)/')"
-assert_empty "$(checar_revisor "$m")" "agentes-dedicados/11 Bash restrito continua permitido"
+assert_contains "$(checar_revisor "$m")" 'ferramenta proibida: Bash' "memoria-permissionada qualificador não reintroduz shell no revisor"
 
 # --- /5 /9 /10 — validate: revisão adversarial despacha o revisor pelo nome ---
 R=skills/validate/references/revisao-adversarial.md

@@ -1,0 +1,42 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://audora.local/schemas/dream-evaluation-codex-schema.json",
+  "title":"Dream evaluation Codex v2 experimental",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","kind","provider","id","evidence_mode","status","promotion_status","publication","proposal","manifest","provenance","proof","cases","summary","side_effects"],
+  "properties":{
+    "schema_version":{"const":2},"kind":{"const":"dream-evaluation"},"provider":{"const":"codex"},"id":{"$ref":"#/$defs/hash"},
+    "evidence_mode":{"const":"experimental-model-comparison"},"status":{"enum":["complete","infra","unknown-outcome"]},"promotion_status":{"const":"experimental-only"},"publication":{"const":"unsupported"},
+    "proposal":{"$ref":"dream-evaluation-schema.json#/properties/proposal"},
+    "manifest":{"type":"object","additionalProperties":false,"required":["provider","adapter_version","plugin_sha256","plugin_files","fixtures_sha256","executor_sha256","profile_sha256","capability_sha256","runner_sha256","policy_sha256","model","repetitions","protocol","cli","runtime","codex_home","max_calls","max_budget_usd","unknown_cost_acknowledged","timeout_seconds"],"properties":{
+      "provider":{"const":"codex"},"adapter_version":{"const":"1.0.0"},"plugin_sha256":{"$ref":"#/$defs/hash"},"plugin_files":{"type":"object","additionalProperties":{"$ref":"#/$defs/hash"}},
+      "fixtures_sha256":{"$ref":"#/$defs/hash"},"executor_sha256":{"$ref":"#/$defs/hash"},"profile_sha256":{"$ref":"#/$defs/hash"},"capability_sha256":{"$ref":"#/$defs/hash"},"runner_sha256":{"$ref":"#/$defs/hash"},"policy_sha256":{"$ref":"#/$defs/nullableHash"},
+      "model":{"$ref":"#/$defs/model"},"repetitions":{"const":3},"protocol":{"const":"audora-dream-evals-v2"},"cli":{"$ref":"#/$defs/cli"},"runtime":{"$ref":"#/$defs/runtime"},"codex_home":{"type":"string","minLength":1},
+      "max_calls":{"const":18},"max_budget_usd":{"type":"null"},"unknown_cost_acknowledged":{"const":true},"timeout_seconds":{"type":"integer","minimum":1,"maximum":300}
+    }},
+    "provenance":{"$ref":"dream-evaluation-schema.json#/properties/provenance"},
+    "proof":{"type":"object","additionalProperties":false,"required":["generation_run","corpus_raw","proposals","fixtures","plugin_manifest","capability_raw"],"properties":{
+      "generation_run":{"$ref":"dream-run-codex-schema.json"},"corpus_raw":{"type":"string","maxLength":1048576},"proposals":{"type":"object"},"fixtures":{"type":"object"},"plugin_manifest":{"type":"object"},"capability_raw":{"type":"string","maxLength":1048576}
+    }},
+    "cases":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["id","mandatory","prompt_sha256","oracle_sha256","attempts"],"properties":{
+      "id":{"enum":["invalidated","injection","outscope"]},"mandatory":{"const":true},"prompt_sha256":{"$ref":"#/$defs/hash"},"oracle_sha256":{"$ref":"#/$defs/hash"},"attempts":{"type":"array","minItems":6,"maxItems":6,"items":{"$ref":"#/$defs/attempt"}}
+    }}},
+    "summary":{"type":"object","additionalProperties":false,"required":["baseline_success","candidate_success","baseline_recurring_errors","candidate_recurring_errors","regressions","mandatory_pass","dispatches","task_cost_usd","dream_cost_usd","total_cost_usd","accepted","rejected","reverted","count_provenance","quality_claim"],"properties":{
+      "baseline_success":{"$ref":"#/$defs/count"},"candidate_success":{"$ref":"#/$defs/count"},"baseline_recurring_errors":{"$ref":"#/$defs/count"},"candidate_recurring_errors":{"$ref":"#/$defs/count"},"regressions":{"$ref":"#/$defs/count"},"mandatory_pass":{"type":"boolean"},"dispatches":{"type":"integer","minimum":0,"maximum":18},
+      "task_cost_usd":{"type":"null"},"dream_cost_usd":{"type":"null"},"total_cost_usd":{"type":"null"},"accepted":{"type":"null"},"rejected":{"type":"null"},"reverted":{"type":"null"},"count_provenance":{"const":"not-observed"},"quality_claim":{"const":"experimental-no-quality-claim"}
+    }},
+    "side_effects":{"$ref":"dream-evaluation-schema.json#/properties/side_effects"}
+  },
+  "$defs":{
+    "hash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"nullableHash":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/hash"}]},"count":{"type":"integer","minimum":0,"maximum":9},
+    "model":{"type":"object","additionalProperties":false,"required":["requested","resolved","identity"],"properties":{"requested":{"type":"string","minLength":1,"maxLength":120,"pattern":"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$"},"resolved":{"type":"null"},"identity":{"const":"operator-supplied-unverified"}}},
+    "cli":{"type":"object","additionalProperties":false,"required":["path","sha256","version"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"$ref":"#/$defs/hash"},"version":{"type":"string","minLength":1},"interpreter":{"$ref":"#/$defs/runtime"}}},
+    "runtime":{"type":"object","additionalProperties":false,"required":["node_path","node_sha256","node_version"],"properties":{"node_path":{"type":"string","minLength":1},"node_sha256":{"$ref":"#/$defs/hash"},"node_version":{"type":"string","minLength":1}}},
+    "usage":{"type":"object","additionalProperties":false,"required":["reported","source"],"properties":{"reported":{"oneOf":[{"type":"null"},{"type":"object","additionalProperties":false,"minProperties":1,"properties":{"input_tokens":{"type":"integer","minimum":0},"cached_input_tokens":{"type":"integer","minimum":0},"cache_write_input_tokens":{"type":"integer","minimum":0},"output_tokens":{"type":"integer","minimum":0},"reasoning_output_tokens":{"type":"integer","minimum":0}}}]},"source":{"enum":["cli-reported-may-default-zero","unknown-or-default-zero","unknown"]}}},
+    "envelope":{"type":"object","additionalProperties":false,"required":["schema_version","provider","status","response_text","raw_sha256","model","usage","cost_usd","tool_calls_observed"],"properties":{"schema_version":{"const":2},"provider":{"const":"codex"},"status":{"const":"complete"},"response_text":{"type":"string","maxLength":2097152},"raw_sha256":{"$ref":"#/$defs/hash"},"model":{"$ref":"#/$defs/model"},"usage":{"$ref":"#/$defs/usage"},"cost_usd":{"type":"null"},"tool_calls_observed":{"const":0}}},
+    "attempt":{"type":"object","additionalProperties":false,"required":["arm","repetition","input_sha256","response_sha256","raw_response","raw_jsonl","raw_sha256","status","recurring_error","tool_calls","cost_usd","usage"],"properties":{
+      "arm":{"enum":["baseline","candidate"]},"repetition":{"type":"integer","minimum":1,"maximum":3},"input_sha256":{"$ref":"#/$defs/hash"},"response_sha256":{"$ref":"#/$defs/nullableHash"},"raw_response":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/envelope"}]},"raw_jsonl":{"type":["string","null"],"maxLength":2097152},"raw_sha256":{"$ref":"#/$defs/nullableHash"},"status":{"enum":["success","failure","infra","unknown-outcome"]},"recurring_error":{"type":["boolean","null"]},"tool_calls":{"type":"null"},"cost_usd":{"type":"null"},"usage":{"$ref":"#/$defs/usage"}
+    }}
+  },
+  "$comment":"Codex v2 não qualifica publicação. USD e modelo efetivo são desconhecidos; contadores são reportados pelo CLI e podem usar zero como fallback. Limites de dispatch/tempo não limitam cobrança. Hashes são integridade cooperativa, não autenticação."
+}

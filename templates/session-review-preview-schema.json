@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-review-preview-schema.json",
+  "title": "Prévia local inconclusiva de uma conversa",
+  "description": "Texto selecionado não confiável; revisão humana obrigatória. Não demonstra generalização e não autoriza publicação ou execução. Não é proposta E7 nem promete remoção de segredos. Os tetos de texto são medidos em bytes UTF-8, separados do overhead JSON.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "kind", "id", "status", "scope", "generalization", "human_review_required", "publication", "model_calls", "trust", "sources", "limits", "excerpt_count", "text_bytes", "excerpts"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "session-review-preview"},
+    "id": {"$ref": "#/$defs/sha256"},
+    "status": {"const": "inconclusive"},
+    "scope": {"const": "single-session"},
+    "generalization": {"const": "not-demonstrated"},
+    "human_review_required": {"const": true},
+    "publication": {"const": "unsupported"},
+    "model_calls": {"const": 0},
+    "trust": {"const": "untrusted-selected-text"},
+    "sources": {
+      "type": "object", "additionalProperties": false,
+      "required": ["root_sha256", "snapshot_sha256", "manifest_sha256", "selection_sha256", "session_id_sha256", "snapshot_bytes", "snapshot_lines"],
+      "properties": {
+        "root_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "selection_sha256": {"$ref": "#/$defs/sha256"},
+        "session_id_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_bytes": {"type": "integer", "minimum": 1, "maximum": 16777216},
+        "snapshot_lines": {"type": "integer", "minimum": 1, "maximum": 100000}
+      }
+    },
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_excerpts", "max_excerpt_bytes", "max_text_bytes"],
+      "properties": {"max_excerpts": {"const": 8}, "max_excerpt_bytes": {"const": 4000}, "max_text_bytes": {"const": 32000}}
+    },
+    "excerpt_count": {"type": "integer", "minimum": 1, "maximum": 8},
+    "text_bytes": {"type": "integer", "minimum": 1, "maximum": 32000},
+    "excerpts": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["snapshot_line", "original_line", "line_sha256", "role", "pointer", "start_byte", "end_byte", "sha256", "text"],
+        "properties": {
+          "snapshot_line": {"type": "integer", "minimum": 1, "maximum": 100000},
+          "original_line": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "line_sha256": {"$ref": "#/$defs/sha256"},
+          "role": {"enum": ["user", "assistant", "tool"]},
+          "pointer": {"type": "string", "pattern": "^/payload/(content/(0|[1-9][0-9]{0,5})/text|message|output)$"},
+          "start_byte": {"type": "integer", "minimum": 0, "maximum": 1048576},
+          "end_byte": {"type": "integer", "minimum": 1, "maximum": 1048576},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 4000}
+        }
+      }
+    }
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:audora:memory-event:1",
+  "title": "Observação de memória pós-fato, sem autenticação ou backup de bytes",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "event_id", "previous_event", "operation", "status", "principal", "claims", "approval", "publication", "evidence_sha256", "targets"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "memory-event"},
+    "event_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "previous_event": {"$ref": "#/$defs/hashOrNull"},
+    "operation": {"enum": ["managed", "observe"]},
+    "status": {"const": "observed"},
+    "principal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["actor", "session", "verified"],
+      "properties": {"actor": {"const": "unknown"}, "session": {"const": "unknown"}, "verified": {"const": false}}
+    },
+    "claims": {
+      "type": "object", "additionalProperties": false,
+      "required": ["actor", "session_sha256"],
+      "properties": {"actor": {"enum": ["human", "agent", "unknown"]}, "session_sha256": {"$ref": "#/$defs/hashOrNull"}}
+    },
+    "approval": {"const": "unknown"},
+    "publication": {"const": "unverified"},
+    "evidence_sha256": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "targets": {
+      "type": "array", "minItems": 1, "maxItems": 200,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "before_sha256", "after_sha256", "before_known", "previous_target_event", "kind"],
+        "properties": {
+          "path": {"$ref": "#/$defs/targetPath"},
+          "before_sha256": {"$ref": "#/$defs/hashOrNull"},
+          "after_sha256": {"$ref": "#/$defs/hashOrNull"},
+          "before_known": {"type": "boolean"},
+          "previous_target_event": {"$ref": "#/$defs/hashOrNull"},
+          "kind": {"enum": ["managed", "legacy", "drift"]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hashOrNull": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[0-9a-f]{64}$"}]},
+    "targetPath": {"type": "string", "maxLength": 256, "pattern": "^(?:(?:MEMORY|PRD|CHANGELOG)\\.md|docs/audora/(?:aprendizados|decisoes-vivas)\\.md|docs/audora/(?:memory|arquivo)/[^./\\\\:\\u0000-\\u0020\\u007f][^/\\\\:\\u0000-\\u0020\\u007f]{0,127}\\.md)$"}
+  },
+  "$comment": "O runtime também verifica ordenação, digest canônico sem event_id, cadeia única, referências por alvo e semântica legacy/drift. Esses invariantes não autenticam o autor nem impedem reescrita completa do ledger por quem tem acesso ao filesystem. Hashes são dos bytes exatos, sem normalização EOL."
+}
