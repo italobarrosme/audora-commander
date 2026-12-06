@@ -3,7 +3,7 @@ id: compatibilidade-login-codex
 estado: delivered
 origem: humano
 depende-de: [propostas-codex-integradas]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream-codex.mjs, tests/test-dream-codex-executor.sh, tests/codex-capability-probe.sh]
 keywords: [codex, login, locks, compatibilidade, isolamento]
 resumo: Aceitar somente os marcadores vazios regulares de trava que o login Codex cria no home dedicado.
 atualizado-em: 2026-11-18

@@ -3,7 +3,7 @@ id: release-017-multiharness
 estado: delivered
 origem: humano
 depende-de: [preflight-dreaming-operacao]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .codex-plugin/plugin.json, codex-skills/audora-commander/SKILL.md, RELEASE.md, tests/test-release-017.sh, tests/test-docs.sh, tests/test-corte-sem-uso.sh, tests/test-leitura-por-secao.sh, tests/test-parada-revisao.sh, tests/test-plano-mapa.sh, tests/test-prd-foto.sh, README.md, README.pt-BR.md]
 keywords: [release, instalacao, claude, codex]
 resumo: Publicar release local limpa 0.17.0 e instalar nas duas CLIs sem dados do workspace.
 atualizado-em: 2026-11-19

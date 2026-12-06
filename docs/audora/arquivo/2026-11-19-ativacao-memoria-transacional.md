@@ -3,7 +3,7 @@ id: ativacao-memoria-transacional
 estado: discarded
 origem: humano
 depende-de: [memoria-transacional, evolucao-contexto-memoria]
-arquivos: []
+arquivos: [MEMORY.md]
 keywords: [memoria, ativacao, transacao, backup, cas]
 resumo: Preparar e ativar o gateway transacional neste workspace somente após revisar os backups brutos e autorizar seu efeito.
 atualizado-em: 2026-11-19

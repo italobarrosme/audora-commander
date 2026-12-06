@@ -3,7 +3,7 @@ id: propostas-conversa-local
 estado: delivered
 origem: humano
 depende-de: [revisao-conversa-local]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/session-review, hooks/doctor, templates/session-review-drafts-schema.json, templates/session-review-proposals-schema.json, tests/test-session-review-proposals.sh, tests/test-session-review-verify.sh, tests/test-memory-operations.sh, skills/memory/references/session-review.md, README.md, README.pt-BR.md]
 keywords: [propostas, conversa, previa, verificacao, citacoes]
 resumo: Verificar a prévia completa e preparar propostas locais assistidas com citações rastreáveis.
 atualizado-em: 2026-11-18

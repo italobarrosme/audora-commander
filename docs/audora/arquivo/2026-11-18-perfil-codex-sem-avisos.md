@@ -3,7 +3,7 @@ id: perfil-codex-sem-avisos
 estado: delivered
 origem: humano
 depende-de: [propostas-codex-integradas, compatibilidade-login-codex]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, templates/dream-codex-profile.json, hooks/dream-codex.mjs, tests/codex-capability-probe.sh, tests/test-dream-codex-executor.sh]
 keywords: [codex, perfil, avisos, jsonl, compatibilidade]
 resumo: Eliminar dois avisos conhecidos do perfil Codex sem aceitar eventos de erro como resposta válida.
 atualizado-em: 2026-11-18

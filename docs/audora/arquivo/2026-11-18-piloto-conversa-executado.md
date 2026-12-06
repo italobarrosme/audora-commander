@@ -3,7 +3,7 @@ id: piloto-conversa-executado
 estado: delivered
 origem: humano
 depende-de: [propostas-codex-integradas, compatibilidade-login-codex]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/session-review-codex, hooks/session-review-codex.mjs, hooks/session-review, hooks/dream-codex.mjs, skills/memory/references/session-review.md]
 keywords: [piloto, codex, conversa, autenticacao, propostas]
 resumo: Executar um piloto limitado aos trechos verificados da conversa e avaliar os rascunhos sem publicar memória.
 atualizado-em: 2026-11-18

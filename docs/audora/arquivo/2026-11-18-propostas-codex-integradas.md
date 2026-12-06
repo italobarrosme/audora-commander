@@ -3,7 +3,7 @@ id: propostas-codex-integradas
 estado: delivered
 origem: humano
 depende-de: [propostas-conversa-local]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/session-review-codex, hooks/session-review, hooks/dream, hooks/dream-codex.mjs, hooks/doctor, templates/session-review-codex-request-schema.json, templates/session-review-codex-run-schema.json, templates/session-review-drafts-schema.json, templates/dream-codex-profile.json, tests/test-session-review-codex.sh, tests/test-dream-codex-executor.sh, tests/test-dream-codex-stop-reason.sh, tests/codex-capability-probe.sh, tests/test-memory-operations.sh, skills/memory/references/session-review.md, README.md, README.pt-BR.md]
 keywords: [codex, propostas, conversa, citacoes, executor]
 resumo: Integrar a prévia verificada ao executor Codex para produzir rascunhos citados revisáveis.
 atualizado-em: 2026-11-18
@@ -44,10 +44,7 @@ O pacote pode conter recomendações ruins; citações não comprovam sua qualid
   existente. Novo papel muda o fingerprint: recibos antigos deixam de valer.
 - 2026-11-18 (IA): pacotes locais continuam com model_calls=0 por operação;
   recibo do executor separa uma execução CLI e inferências efetivas desconhecidas.
-
-## delta
-
-- MODIFICADO (2026-11-18, implementação): primeiro gate revelou falha no teste
+- 2026-11-18 (IA): delta consolidado no sync — primeiro gate revelou falha no teste
   de limite do executor. Debug em fixture demonstrou causa terminal sobrescrita
   pelo timer durante encerramento lento; corrigir sem alterar contrato ou limites,
   adicionando regressão e mantendo timeout explícito1s separado dos casos normais15s.

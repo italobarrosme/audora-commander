@@ -3,7 +3,7 @@ id: piloto-codex-confirmacao
 estado: delivered
 origem: humano
 depende-de: [piloto-conversa-executado, perfil-codex-sem-avisos, runtime-home-codex]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md]
 keywords: [piloto, codex, confirmacao, validacao]
 resumo: Confirmar o perfil corrigido com uma execução adicional limitada e preservar o diagnóstico da primeira tentativa.
 atualizado-em: 2026-11-18

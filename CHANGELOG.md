@@ -40,7 +40,15 @@ Formato: `- AAAA-MM-DD | <versão ou —> | <id> | <1 frase> → docs/audora/arq
 - 2026-11-18 | 0.16.0 | dreaming-codex | Adaptador e comparação Codex v2 experimentais, ferramentas desativadas e publicação bloqueada. → docs/audora/arquivo/2026-11-18-dreaming-codex.md
 - 2026-11-18 | 0.16.0 | piloto-codex-real | Preparo com conversa selecionada demonstrou zero eventos elegíveis, sem executar modelo. → docs/audora/arquivo/2026-11-18-piloto-codex-real.md
 - 2026-11-18 | 0.16.0 | revisao-conversa-local | Prévia de trechos explícitos com linhas, hashes e revisão humana, sem inferência. → docs/audora/arquivo/2026-11-18-revisao-conversa-local.md
-- 2026-11-19 | 0.17.0 | release-017-multiharness | Release local limpa com manifesto integral, instalação nativa Claude Code e entrada Codex procedures-only sob demanda, preservando dados e configurações anteriores. → docs/audora/memory/release-017-multiharness.md
+- 2026-11-18 | 0.17.0 | propostas-conversa-local | Prévia de conversa verificada contra as fontes e propostas locais assistidas com citações rastreáveis, inconclusivas e sem publicar memória. → docs/audora/arquivo/2026-11-18-propostas-conversa-local.md
+- 2026-11-18 | 0.17.0 | propostas-codex-integradas | Pedido com trechos selecionados da prévia executado explicitamente pelo executor Codex sem ferramentas, com rascunhos validados, citados e vinculados por hash. → docs/audora/arquivo/2026-11-18-propostas-codex-integradas.md
+- 2026-11-18 | 0.17.0 | compatibilidade-login-codex | Home Codex dedicado aceita apenas os marcadores vazios regulares de trava criados pelo login, mantendo a recusa de configuração e extensões. → docs/audora/arquivo/2026-11-18-compatibilidade-login-codex.md
+- 2026-11-18 | 0.17.0 | perfil-codex-sem-avisos | Perfil Codex elimina os dois avisos conhecidos do CLI sem aceitar eventos de erro como resposta válida. → docs/audora/arquivo/2026-11-18-perfil-codex-sem-avisos.md
+- 2026-11-18 | 0.17.0 | runtime-home-codex | Estado nativo do runtime Codex no home dedicado reconhecido só por metadados, sem carregar configurações pessoais. → docs/audora/arquivo/2026-11-18-runtime-home-codex.md
+- 2026-11-18 | 0.17.0 | piloto-conversa-executado | Piloto real limitado aos trechos verificados de uma conversa: login isolado e transporte validados, sem propostas publicadas. → docs/audora/arquivo/2026-11-18-piloto-conversa-executado.md
+- 2026-11-18 | 0.17.0 | piloto-codex-confirmacao | Execução real adicional confirmou o perfil corrigido (complete, sem propostas) e preservou o diagnóstico da primeira tentativa. → docs/audora/arquivo/2026-11-18-piloto-codex-confirmacao.md
+- 2026-11-18 | 0.17.0 | preflight-dreaming-operacao | Preflight incremental compara corpora sanitizados por evento antes do corte, sem chamar modelo nem presumir aceite do piloto. → docs/audora/arquivo/2026-11-18-preflight-dreaming-operacao.md
+- 2026-11-19 | 0.17.0 | release-017-multiharness | Release local limpa com manifesto integral, instalação nativa Claude Code e entrada Codex procedures-only sob demanda, preservando dados e configurações anteriores. → docs/audora/arquivo/2026-11-19-release-017-multiharness.md
 
 ## Histórico até 2026-10-01
 

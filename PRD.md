@@ -1,6 +1,6 @@
 # PRD — audora-commander
 
-> Última atualização: 2026-11-19
+> Última atualização: 2026-12-06
 
 ## O que é e para que serve
 

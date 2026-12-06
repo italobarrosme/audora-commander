@@ -3,7 +3,7 @@ id: runtime-home-codex
 estado: delivered
 origem: humano
 depende-de: [compatibilidade-login-codex, perfil-codex-sem-avisos]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream-codex.mjs, tests/test-dream-codex-executor.sh, tests/codex-capability-probe.sh]
 keywords: [codex, runtime, home, cache, metadados]
 resumo: Reconhecer por metadados o estado nativo gerado pelo CLI no home dedicado sem carregar configurações pessoais.
 atualizado-em: 2026-11-18

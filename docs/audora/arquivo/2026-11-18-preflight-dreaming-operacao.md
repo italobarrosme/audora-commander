@@ -3,7 +3,7 @@ id: preflight-dreaming-operacao
 estado: delivered
 origem: humano
 depende-de: [evolucao-contexto-memoria, piloto-codex-confirmacao]
-arquivos: []
+arquivos: [MEMORY.md, PRD.md, CHANGELOG.md, hooks/dream, hooks/doctor, templates/dream-lifecycle-plan-schema.json, tests/test-dream-lifecycle.sh, README.md, README.pt-BR.md]
 keywords: [dreaming, incremental, preflight, corpus, e9]
 resumo: Comparar corpora sanitizados por evento sem chamar modelos ou presumir progresso e aceite do piloto.
 atualizado-em: 2026-11-18
