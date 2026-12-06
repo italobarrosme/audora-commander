@@ -44,8 +44,8 @@ sub parse_json {
   $@ and fail(2,'invalid_json');return $data;
 }
 my $command=shift @ARGV // ''; my %arg;
-while(@ARGV){my $key=shift @ARGV;$key=~/\A--(?:root|snapshot|manifest|selection)\z/ && @ARGV && !exists($arg{$key}) or fail(2,'usage');$arg{$key}=shift @ARGV;length($arg{$key}) or fail(2,'usage')}
-$command eq 'prepare' && keys(%arg)==4 or fail(2,'usage');
+while(@ARGV){my $key=shift @ARGV;$key=~/\A--(?:root|snapshot|manifest|selection|preview|drafts)\z/ && @ARGV && !exists($arg{$key}) or fail(2,'usage');$arg{$key}=shift @ARGV;length($arg{$key}) or fail(2,'usage')}
+($command eq 'prepare' && keys_are(\%arg,qw(--root --snapshot --manifest --selection))) || ($command eq 'verify' && keys_are(\%arg,qw(--root --snapshot --manifest --selection --preview))) || ($command eq 'propose' && keys_are(\%arg,qw(--root --snapshot --manifest --selection --preview --drafts))) or fail(2,'usage');
 my $windows=$^O=~/\A(?:MSWin32|msys|cygwin)\z/i;
 sub slash {
   my($p)=@_;$p=~s{\\}{/}g;$p=~s{/+\z}{} if length($p)>1;
@@ -166,15 +166,56 @@ for my $pick(@{$selection->{excerpts}}){
 my $sources={root_sha256=>sha256_hex($base),snapshot_sha256=>$snapshot_sha,manifest_sha256=>$manifest_sha,selection_sha256=>$selection_sha,session_id_sha256=>$manifest->{session_id_sha256},snapshot_bytes=>length($raw[0]),snapshot_lines=>scalar(@lines)};
 my $id=hash({profile=>'session-review-v1',map{$_=>$sources->{$_}}qw(root_sha256 snapshot_sha256 manifest_sha256 selection_sha256)});
 my $preview={schema_version=>1,kind=>'session-review-preview',id=>$id,status=>'inconclusive',scope=>'single-session',generalization=>'not-demonstrated',human_review_required=>JSON::PP::true,publication=>'unsupported',model_calls=>0,trust=>'untrusted-selected-text',sources=>$sources,limits=>{max_excerpts=>8,max_excerpt_bytes=>4000,max_text_bytes=>32000},excerpt_count=>scalar(@excerpts),text_bytes=>$total,excerpts=>\@excerpts};
-my $relative=".audora/session-review/$id/preview.json";my $destination="$root/$relative";
-for my $dir("$root/.audora","$root/.audora/session-review","$root/.audora/session-review/$id"){
+sub revalidate_sources {
+  for my $index(0..$#paths){sha256_hex(read_stable($paths[$index],$caps[$index],$errors[$index])) eq sha256_hex($raw[$index]) or fail(2,'binding_mismatch')}
+}
+my($subdir,$filename,$document)=('session-review','preview.json',$preview);
+my $receipt={schema_version=>1,status=>'prepared',id=>$id,preview=>".audora/session-review/$id/preview.json",excerpt_count=>scalar(@excerpts),text_bytes=>$total,human_review_required=>JSON::PP::true,publication=>'unsupported'};
+if($command ne 'prepare'){
+  my $path=source_path($arg{'--preview'});!$paths{slash($path)}++ or fail(3,'unsafe_path');
+  my $raw_preview=read_stable($path,262144,'binding_mismatch');my $provided=parse_json($raw_preview);
+  $j->encode($provided) eq $j->encode($preview) or fail(2,'binding_mismatch');
+  my $preview_sha=sha256_hex($raw_preview);
+  push @paths,$path;push @caps,262144;push @errors,'binding_mismatch';push @raw,$raw_preview;
+  if($command eq 'verify'){
+    revalidate_sources();
+    emit({schema_version=>1,status=>'verified',id=>$id,preview_sha256=>$preview_sha,excerpt_count=>scalar(@excerpts),text_bytes=>$total,human_review_required=>JSON::PP::true,publication=>'unsupported'},0);
+  }
+  my $draft_path=source_path($arg{'--drafts'});!$paths{slash($draft_path)}++ or fail(3,'unsafe_path');
+  my $raw_drafts=read_stable($draft_path,65536,'invalid_drafts');my $drafts=parse_json($raw_drafts);
+  keys_are($drafts,qw(schema_version kind preview_sha256 proposals)) && uint($drafts->{schema_version},1) && $drafts->{schema_version}==1 && str($drafts->{kind}) && $drafts->{kind} eq 'session-review-drafts' && digest($drafts->{preview_sha256}) && ref($drafts->{proposals}) eq 'ARRAY' && @{$drafts->{proposals}}<=5 or fail(2,'invalid_drafts');
+  $drafts->{preview_sha256} eq $preview_sha or fail(2,'binding_mismatch');
+  my $drafts_sha=sha256_hex($raw_drafts);
+  my $package_id=hash({profile=>'session-proposals-v1',root_sha256=>$sources->{root_sha256},preview_sha256=>$preview_sha,drafts_sha256=>$drafts_sha});
+  my(@proposals,$proposal_bytes);$proposal_bytes=0;my @fields=qw(observation interpretation recommendation limitations);
+  for my $ordinal(1..scalar(@{$drafts->{proposals}})){
+    my $draft=$drafts->{proposals}[$ordinal-1];keys_are($draft,@fields,'excerpt_indexes') or fail(2,'invalid_drafts');
+    for my $field(@fields){str($draft->{$field}) && $draft->{$field}=~/\S/ && length(bytes($draft->{$field}))<=2000 or fail(2,'invalid_proposal');$proposal_bytes+=length(bytes($draft->{$field}))}
+    $proposal_bytes<=16000 or fail(2,'invalid_drafts');
+    my $indexes=$draft->{excerpt_indexes};ref($indexes) eq 'ARRAY' && @$indexes>=1 && @$indexes<=8 or fail(2,'invalid_evidence');
+    my(%seen,@evidence);
+    for my $index(@$indexes){
+      uint($index,scalar(@excerpts)) && $index>=1 && !$seen{$index}++ or fail(2,'invalid_evidence');
+      my $excerpt=$excerpts[$index-1];push @evidence,{excerpt_index=>0+$index,map{$_=>$excerpt->{$_}}qw(snapshot_line original_line line_sha256 role pointer start_byte end_byte sha256)};
+    }
+    push @proposals,{id=>hash({package_id=>$package_id,ordinal=>$ordinal,draft=>$draft}),map({$_=>$draft->{$_}}@fields),evidence=>\@evidence};
+  }
+  push @paths,$draft_path;push @caps,65536;push @errors,'invalid_drafts';push @raw,$raw_drafts;
+  my $outcome=@proposals?'drafts-ready':'no-proposals';
+  $document={schema_version=>1,kind=>'session-review-proposals',id=>$package_id,status=>'inconclusive',outcome=>$outcome,scope=>'single-session',generalization=>'not-demonstrated',human_review_required=>JSON::PP::true,publication=>'unsupported',model_calls=>0,trust=>'untrusted-assisted-drafts',sources=>{root_sha256=>$sources->{root_sha256},preview_id=>$id,preview_sha256=>$preview_sha,drafts_sha256=>$drafts_sha},limits=>{max_proposals=>5,max_citations=>8,max_field_bytes=>2000,max_text_bytes=>16000},proposal_count=>scalar(@proposals),text_bytes=>$proposal_bytes,proposals=>\@proposals};
+  ($subdir,$filename,$id)=('session-proposals','proposals.json',$package_id);
+  $receipt={schema_version=>1,status=>'prepared',id=>$id,proposals=>".audora/session-proposals/$id/proposals.json",proposal_count=>scalar(@proposals),text_bytes=>$proposal_bytes,outcome=>$outcome,human_review_required=>JSON::PP::true,publication=>'unsupported'};
+}
+my $relative=".audora/$subdir/$id/$filename";my $destination="$root/$relative";
+for my $dir("$root/.audora","$root/.audora/$subdir","$root/.audora/$subdir/$id"){
   checked($dir,1);if(-e $dir){-d $dir or fail(3,'unsafe_output')}
 }
 (-e $destination || -l $destination || -e dirname($destination)) and fail(3,'output_exists');
 # Revalidar fontes antes da primeira escrita; não é sandbox contra escritor externo.
-for my $index(0..2){sha256_hex(read_stable($paths[$index],$caps[$index],$errors[$index])) eq sha256_hex($raw[$index]) or fail(2,'binding_mismatch')}
-my $blob=$j->encode($preview)."\n";
-for my $dir("$root/.audora","$root/.audora/session-review"){
+revalidate_sources();
+my $blob=$j->encode($document)."\n";
+$command ne 'propose' || length($blob)<=262144 or fail(2,'invalid_drafts');
+for my $dir("$root/.audora","$root/.audora/$subdir"){
   if(!-e $dir){mkdir($dir,0700) or fail(3,'output_unavailable')}
   checked($dir,0);-d $dir or fail(3,'unsafe_output');
 }
@@ -186,5 +227,5 @@ if(!$good){unlink($temporary);rmdir($dir);fail(3,'output_unavailable')}
 # Hard link cria o nome final atomicamente e sem sobrescrever um arquivo existente.
 if(!link($temporary,$destination)){unlink($temporary);rmdir($dir);fail(3,(-e $destination?'output_exists':'output_unavailable'))}
 unlink($temporary) or fail(3,'output_unavailable');
-emit({schema_version=>1,status=>'prepared',id=>$id,preview=>$relative,excerpt_count=>scalar(@excerpts),text_bytes=>$total,human_review_required=>JSON::PP::true,publication=>'unsupported'},0);
+emit($receipt,0);
 PERL

@@ -44,9 +44,30 @@ Fundamentos completos: [docs/fundamentos.md](docs/fundamentos.md).
 
 ## Instalação
 
-### Opção A — script automático (recomendado)
+### Versão 0.17.0 — release local limpa (Claude Code e Codex)
 
-Clone o repositório e rode o instalador de dentro da pasta clonada:
+Use um marketplace de release limpo contendo `plugins/audora-commander`:
+
+```bash
+claude plugin marketplace add "/path/to/audora/releases/0.17.0" --scope user
+claude plugin install audora-commander@audora-commander-releases --scope user
+codex plugin marketplace add "/path/to/audora/releases/0.17.0"
+codex plugin add audora-commander@audora-commander-releases
+```
+
+Confira com `claude plugin list --json` e `codex plugin list --json` e abra
+uma nova sessão. No Codex, a skill de entrada lê os procedimentos canônicos
+sob demanda. O adaptador `procedures-only` não tem SessionStart ou guards de
+memória automáticos; execute essas verificações explicitamente. Skills pessoais
+existentes são preservadas. Veja os limites nas [notas da release](RELEASE.md).
+
+Não instale um workspace de desenvolvimento que contenha `.audora`, credenciais,
+conversas ou memória do projeto. O doctor da fonte verifica arquivos do produto;
+ele não certifica arquivos extras como seguros para copiar ao cache do plugin.
+
+### Opção A — script automático (somente fonte limpa)
+
+Para um clone novo sem dados privados, rode o instalador dentro dessa pasta:
 
 ```bash
 git clone https://github.com/italobarrosme/audora-commander.git
@@ -543,6 +564,28 @@ sem garantia de cobrança. Não executa nem autoriza os passos apresentados.
 Compatibilidade do CLI permanece não verificada; alvos e fontes reais precisam
 ser selecionados explicitamente. E9 continua dependendo de piloto real aceito.
 
+### Comparação local de corpora selecionados
+
+```bash
+bash hooks/dream incremental-plan --root . --corpus .audora/traces/current.json --previous-corpus .audora/traces/previous.json
+```
+
+As entradas devem ser corpora E6 sanitizados do mesmo projeto e harness.
+O corpus anterior é opcional; sem ele, os elegíveis são novas observações.
+O comando valida ambos e separa eventos adicionados, alterados, removidos,
+com mudança só de evidência e inalterados. O fingerprint semântico inclui
+resultado, status, sessões e anomalias; evidência tem fingerprint separado.
+Uso e mudanças só de evidência não geram novidade semântica. O delta é
+calculado antes da janela de até 80 eventos, com saldo pendente explícito.
+
+É uma comparação somente leitura, sem checkpoint de processamento.
+`no-new-events` não comprova conclusão de uma chamada anterior. Remoções ou
+perda de elegibilidade exigem reconciliação; nenhuma evidência é apagada.
+O comando não lê snapshots de memória, inspeciona chaves, sonda CLI, chama
+modelos, grava estado ou agenda tarefas. O recibo vincula hashes das entradas
+e comparador e sempre mantém execução não autorizada, publicação indisponível
+e checkpoint inalterado. A operação E9 depende de piloto real de aprendizado aceito.
+
 ### Dreaming com Codex — experimental
 
 O ramo `--provider codex` usa protocolo v2 e mantém Claude/offline v1.
@@ -558,8 +601,9 @@ ficam null. Execução futura exige home isolado, recibo de capacidade, modelo,
 opt-in e reconhecimento do custo desconhecido. O perfil controla ferramentas
 por catálogo/config e foi testado no binário real contra servidor local falso,
 sem inferência. Configuração gerenciada ou home incompatível causam recusa.
-Não há limite USD implementado pelo Codex, modelo efetivo comprovado ou
-autenticação real validada. Comparação v2 é experimental e não publica memória.
+Não há limite USD implementado pelo Codex ou modelo efetivo comprovado.
+Login isolado e revisão de uma conversa foram validados localmente; a revisão
+retornou zero propostas. Comparação v2 é experimental e não publica memória.
 Isso não comprova integração de todos os hooks/skills no harness Codex.
 Detalhes e recuperação na [referência Dreaming](skills/memory/references/dreaming.md).
 
@@ -571,6 +615,13 @@ preservando linhas originais e hashes. A prévia em `.audora/session-review/`
 exige revisão humana e permanece inconclusiva para generalização. O preparo
 preserva a memória canônica e não chama modelos. O [procedimento de seleção e revisão](skills/memory/references/session-review.md)
 traz o comando completo e o formato das entradas. E6/E7 mantêm seus contratos.
+`session-review verify` confere a prévia completa contra os originais;
+`session-review propose` empacota rascunhos explícitos com citações verificadas.
+Esse modo local assistido exige revisão humana e não chama modelos.
+`session-review-codex prepare` exporta somente trechos verificados para o piloto;
+seu `run` explícito liga o adapter Codex existente ao mesmo validador de rascunhos.
+As propostas geradas exigem revisão humana e continuam sem publicação disponível.
+O procedimento acima detalha a prova de capacidade e distingue fixtures de um piloto com modelo real.
 
 ### Controles de acesso por escopo (E5)
 

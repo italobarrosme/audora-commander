@@ -26,9 +26,13 @@ my @required = (
   (map { "templates/$_" } qw(memory-event-schema.json memory-snapshot-schema.json trace-event-schema.json trace-manifest-schema.json trace-policy.json)),
   (map { "templates/$_" } qw(memory-transaction-schema.json dream-run-schema.json dream-finding-schema.json dream-proposal-schema.json dream-policy.json dream-evaluation-schema.json dream-evaluation-profile.json dream-pilot-plan-schema.json)),
   'templates/memory-policy.json',
+  'templates/dream-lifecycle-plan-schema.json',
   (map { "hooks/$_" } qw(dream-codex dream-codex.mjs dream-codex-profile.pl)),
   (map { "templates/$_" } qw(dream-codex-profile.json dream-run-codex-schema.json dream-pilot-codex-schema.json dream-evaluation-codex-schema.json)),
   (map { "templates/$_" } qw(session-review-selection-schema.json session-review-preview-schema.json)),
+  (map { "templates/$_" } qw(session-review-drafts-schema.json session-review-proposals-schema.json)),
+  (map { "hooks/$_" } qw(session-review-codex session-review-codex.mjs)),
+  (map { "templates/$_" } qw(session-review-codex-request-schema.json session-review-codex-run-schema.json)),
   (map { "templates/$_" } qw(MEMORY-template.md no-template.md aprendizados-template.md decisoes-vivas-template.md plano-template.md bloco-fechamento-template.md gate-template.md e2e-infra-template.md fase-subagente-template.md changelog-template.md))
 );
 my $json = JSON::PP->new->utf8->canonical;

@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
 for j in .claude-plugin/plugin.json .claude-plugin/marketplace.json; do
   perl -MJSON::PP -0777 -e 'decode_json(join "", <STDIN>)' < "$j" 2>/dev/null && ok || ko "$j JSON inválido"
-  assert_contains "$(cat "$j")" '"version": "0.16.0"' "skill-cleanup $j declara 0.16.0 (substitui leitura-por-secao/12)"
+  assert_contains "$(cat "$j")" '"version": "0.17.0"' "release-017 $j declara 0.17.0 (substitui skill-cleanup/versão)"
 done
 en="$(cat README.md)"; pt="$(cat README.pt-BR.md)"
 for s in 'MEMORY.md' '`memory`' 'docs/audora/memory/' 'memory-validate'; do

@@ -21,10 +21,11 @@ sub target {str($_[0])&&$_[0]=~m{\A(?:(?:MEMORY|PRD|CHANGELOG)\.md|docs/audora/(
 my $command=shift(@ARGV)//'';
 my(%o,@targets);
 while(@ARGV){my $k=shift @ARGV;if($k eq '--allow-model'||$k eq '--acknowledge-unknown-cost'){$o{$k}++ and fail(2,'usage');next} @ARGV or fail(2,'usage');my $v=shift @ARGV;if($k eq '--target'){push @targets,$v;next} exists($o{$k}) and fail(2,'usage');$o{$k}=$v}
-$command=~/\A(?:run|show|pilot-plan)\z/ or fail(2,'usage');
+$command=~/\A(?:run|show|pilot-plan|incremental-plan)\z/ or fail(2,'usage');
 my $planning=$command eq 'pilot-plan';
+my $incremental=$command eq 'incremental-plan';
 my $provider=$o{'--provider'}//'claude';$provider=~/\A(?:claude|codex)\z/ or fail(2,'invalid_provider');my $codex=$provider eq 'codex';
-my %allowed=map {$_=>1} ($planning?qw(--root --corpus --max-calls --timeout-seconds --max-budget-usd --evaluation-model --evaluation-budget-usd --claude-bin --provider --codex-bin --codex-home --capability-file --model):$command eq 'run'?qw(--root --corpus --max-calls --timeout-seconds --max-budget-usd --offline-responses --allow-model --claude-bin --new-run --provider --codex-bin --codex-home --capability-file --model --acknowledge-unknown-cost):qw(--root --run));
+my %allowed=map {$_=>1} ($incremental?qw(--root --corpus --previous-corpus):$planning?qw(--root --corpus --max-calls --timeout-seconds --max-budget-usd --evaluation-model --evaluation-budget-usd --claude-bin --provider --codex-bin --codex-home --capability-file --model):$command eq 'run'?qw(--root --corpus --max-calls --timeout-seconds --max-budget-usd --offline-responses --allow-model --claude-bin --new-run --provider --codex-bin --codex-home --capability-file --model --acknowledge-unknown-cost):qw(--root --run));
 !grep{!$allowed{$_}}keys %o or fail(2,'usage');
 if($codex){!grep{exists $o{$_}}qw(--claude-bin --max-budget-usd --evaluation-budget-usd --offline-responses) or fail(2,'provider_option_mismatch');($o{'--model'}//'')=~/\A[A-Za-z0-9][A-Za-z0-9_.:\/-]{0,119}\z/ or fail(2,'model_required');if($planning){($o{'--evaluation-model'}//'')=~/\A[A-Za-z0-9][A-Za-z0-9_.:\/-]{0,119}\z/ or fail(2,'model_required')}else{$o{'--allow-model'}&&$o{'--acknowledge-unknown-cost'} or fail(2,'codex_model_not_authorized')}}else{!grep{exists $o{$_}}qw(--codex-bin --codex-home --capability-file --model --acknowledge-unknown-cost) or fail(2,'provider_option_mismatch')}
 defined($o{'--root'}) or fail(2,'usage');
@@ -99,10 +100,13 @@ sub same_version {defined($_[0])&&$j->encode($_[0]) eq "$_[1]"}
 if($command eq 'show'){
  !@targets&&hash($o{'--run'}) or fail(2,'usage');my $dir=physical(".audora/dream/$o{'--run'}",0,1);my($r)=jsonfile(physical("$dir/run.json",0,1),1048576);verify_run_artifacts($r,$dir);emit($r,0);
 }
+my($calls,$seconds,$budget,$offline,$nonce);
+if($incremental){!@targets&&defined($o{'--corpus'}) or fail(2,'usage')}
+else {
 @targets&&@targets<=4 or fail(2,'usage');my %t;for(@targets){my $d=eval{decode('UTF-8',$_,FB_CROAK|LEAVE_SRC)};defined($d)&&target($d)&&!$t{$d}++ or fail(2,'invalid_target');$_=$d}@targets=sort @targets;
-my $calls=$o{'--max-calls'}//'';my $seconds=$o{'--timeout-seconds'}//'';my $budget=$o{'--max-budget-usd'}//'';
+$calls=$o{'--max-calls'}//'';$seconds=$o{'--timeout-seconds'}//'';$budget=$o{'--max-budget-usd'}//'';
 $calls=~/\A[1-5]\z/&&$seconds=~/\A[1-9][0-9]{0,2}\z/&&$seconds<=300&&($codex||($budget=~/\A(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,4})?\z/&&$budget>0)) or fail(2,'invalid_budget');
-my $offline=defined($o{'--offline-responses'});
+$offline=defined($o{'--offline-responses'});
 $planning||($offline ? !$o{'--allow-model'}&&!exists($o{'--claude-bin'}) : $o{'--allow-model'}) or fail(2,'model_not_authorized');
 if($planning&&!$codex){
  my $eb=$o{'--evaluation-budget-usd'}//'';
@@ -110,7 +114,8 @@ if($planning&&!$codex){
  ($o{'--evaluation-model'}//'')=~/\Aclaude-[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{8}\z/ or fail(2,'pinned_model_required');
  ($o{'--claude-bin'}//'claude')!~/[\x00-\x1f\x7f]/&&length($o{'--claude-bin'}//'claude') or fail(2,'invalid_cli');
 }
-my $nonce=$o{'--new-run'}//'';$nonce=~/\A[A-Za-z0-9._-]{0,64}\z/ or fail(2,'invalid_nonce');
+$nonce=$o{'--new-run'}//'';$nonce=~/\A[A-Za-z0-9._-]{0,64}\z/ or fail(2,'invalid_nonce');
+}
 my($corpus,$corpus_bytes)=jsonfile(physical($o{'--corpus'}//'',0,1),16777216);
 keys_are($corpus,qw(schema_version manifest events usage_records anomalies))&&$j->encode($corpus->{schema_version}) eq '1'&&obj($corpus->{manifest})&&ref($corpus->{events}) eq 'ARRAY'&&@{$corpus->{events}}<=2000&&ref($corpus->{anomalies}) eq 'ARRAY'&&ref($corpus->{usage_records}) eq 'ARRAY' or fail(2,'invalid_corpus');
 my $manifest=$corpus->{manifest};
@@ -135,6 +140,63 @@ for my $e(@{$corpus->{events}}){
  !$events{$e->{id}}++ or fail(2,'duplicate_event');
  for my $p(@{$e->{evidence}}){evidence_reference($p) or fail(2,'invalid_evidence')}
  push @eligible,$e unless $anomalous{$e->{id}}||$e->{root_session_id} eq 'unknown'||$e->{session_id} eq 'unknown';
+}
+if($incremental){
+ # Comparação observada, não checkpoint de processamento. Sai ANTES de ler
+ # memória, criar diretórios/locks, inspecionar credenciais ou chamar adapters.
+ my @inventory;
+ for my $e(sort{$a->{id} cmp $b->{id}}@{$corpus->{events}}){
+  my $semantic={map{$_=>$e->{$_}}grep{$_ ne 'evidence'}keys %$e};
+  $semantic->{anomalous}=$anomalous{$e->{id}}?JSON::PP::true:JSON::PP::false;
+  my %refs=map{my $r={%$_,source_sha256=>$sources{$_->{source_id}}{sha256}};($j->encode($r)=>$r)}@{$e->{evidence}};
+  push @inventory,{id=>$e->{id},semantic_sha256=>digest($semantic),evidence_sha256=>digest([map{$refs{$_}}sort keys %refs]),
+   eligible=>!$anomalous{$e->{id}}&&$e->{root_session_id} ne 'unknown'&&$e->{session_id} ne 'unknown'?JSON::PP::true:JSON::PP::false};
+ }
+ my $previous;my $previous_sha;
+ if(defined $o{'--previous-corpus'}){
+  my $p=physical($o{'--previous-corpus'},0,1);$previous_sha=sha256_hex(readbytes($p,16777216));
+  # O filho usa o MESMO validador e nunca recebe --previous-corpus: profundidade1.
+  # Somente caminhos escolhidos pelo operador compõem o argv fixo.
+  my @argv=('bash',"$ENV{AUDORA_DREAM_HOOKS}/dream",'incremental-plan','--root',$root,'--corpus',$p);
+  @argv=map{utf8::is_utf8($_)?encode('UTF-8',$_):$_}@argv;
+  open(my $fh,'-|',@argv) or fail(3,'inspection_unavailable');binmode $fh;my $raw='';
+  while(1){my $n=read($fh,my $b,65536);defined($n) or fail(3,'inspection_unavailable');last unless $n;$raw.=$b;length($raw)<=1048576 or fail(3,'inspection_too_large')}
+  my $ok=close $fh;my $rc=$?>>8;$previous=eval{$j->decode($raw)};
+  obj($previous) or fail(3,'invalid_inspection');
+  if(!$ok){emit($previous,$rc==2?2:3) if str($previous->{error});fail(3,'inspection_unavailable')}
+  ($previous->{kind}//'') eq 'dream-lifecycle-plan'&&obj($previous->{binding})&&ref($previous->{inventory}) eq 'ARRAY'&&ref($previous->{source_ids}) eq 'ARRAY' or fail(3,'invalid_inspection');
+  $previous->{binding}{root_sha256} eq digest($base)&&$previous->{binding}{project_id} eq $manifest->{project_id}&&$previous->{binding}{harness} eq $manifest->{harness} or fail(2,'incompatible_previous_corpus');
+  $previous->{binding}{corpus_sha256} eq $previous_sha&&sha256_hex(readbytes($p,16777216)) eq $previous_sha or fail(3,'changed_source');
+ }
+ my %old=map{$_->{id}=>$_}@{$previous?$previous->{inventory}:[]};my %current=map{$_->{id}=>$_}@inventory;
+ my(@added,@changed,@evidence_changed,@unchanged,@pending,@lost);
+ for my $e(@inventory){
+  my $before=$old{$e->{id}};
+  if(!$before){push @added,$e->{id}}
+  elsif($before->{semantic_sha256} ne $e->{semantic_sha256}){push @changed,$e->{id}}
+  elsif($before->{evidence_sha256} ne $e->{evidence_sha256}){push @evidence_changed,$e->{id}}
+  else{push @unchanged,$e->{id}}
+  push @pending,$e->{id} if $e->{eligible}&&(!$before||$before->{semantic_sha256} ne $e->{semantic_sha256});
+  push @lost,$e->{id} if $before&&$before->{eligible}&&!$e->{eligible};
+ }
+ my @removed=sort grep{!exists($current{$_})}keys %old;
+ my @removed_sources=sort grep{!exists($sources{$_})}@{$previous?$previous->{source_ids}:[]};
+ my $reconcile=@removed||@lost||@removed_sources;
+ my @window=@pending;splice(@window,80) if @window>80;
+ my $eligible=grep{$_->{eligible}}@inventory;
+ my @blockers=({code=>'pilot_acceptance_required',message=>'Comparação local não demonstra aprendizado nem aceite do piloto; a operação E9 continua bloqueada.'},
+  {code=>'execution_unsupported',message=>'Este comando não executa modelos, agenda tarefas ou confirma processamento.'});
+ push @blockers,{code=>'input_reconciliation_required',message=>'Remoções ou perda de elegibilidade exigem reconciliação; nenhuma evidência ou proposta foi apagada.'} if $reconcile;
+ my $plan={schema_version=>1,kind=>'dream-lifecycle-plan',status=>@pending||$reconcile?'blocked':'no-new-events',
+  comparison_only=>JSON::PP::true,execution_authorized=>JSON::PP::false,checkpoint_advanced=>JSON::PP::false,executor_calls=>0,model_calls=>0,publication=>'unsupported',scheduler=>'not-configured',
+  binding=>{root_sha256=>digest($base),project_id=>$manifest->{project_id},harness=>$manifest->{harness},corpus_sha256=>sha256_hex($corpus_bytes),previous_corpus_sha256=>$previous_sha,comparator_sha256=>sha256_hex(readbytes("$ENV{AUDORA_DREAM_HOOKS}/dream",131072))},
+  source_ids=>[sort keys %sources],inventory=>\@inventory,
+  comparison=>{baseline=>$previous?'provided':'absent',processing_evidence=>'not-demonstrated',
+   counts=>{current_events=>scalar(@inventory),previous_events=>scalar(keys %old),added=>scalar(@added),changed=>scalar(@changed),removed=>scalar(@removed),evidence_changed=>scalar(@evidence_changed),unchanged=>scalar(@unchanged),current_eligible=>0+$eligible,new_eligible=>scalar(@pending),unchanged_eligible=>$eligible-@pending,excluded_current=>@inventory-$eligible},
+   added=>\@added,changed=>\@changed,removed=>\@removed,evidence_changed=>\@evidence_changed,unchanged=>\@unchanged,lost_eligibility=>\@lost,removed_source_ids=>\@removed_sources},
+  window=>{max_events=>80,event_ids=>\@window,selected_events=>scalar(@window),deferred_events=>@pending-@window},reconciliation_required=>$reconcile?JSON::PP::true:JSON::PP::false,blockers=>\@blockers};
+ sha256_hex(readbytes(physical($o{'--corpus'},0,1),16777216)) eq $plan->{binding}{corpus_sha256} or fail(3,'changed_source');
+ $plan->{id}=digest($plan);emit($plan,0);
 }
 @eligible=sort{$a->{id} cmp $b->{id}}@eligible;my $eligible_total=@eligible;my $truncated=@eligible>80;splice(@eligible,80) if $truncated;
 my %event=map{$_->{id}=>$_}@eligible;my %roots=map{$_->{root_session_id}=>1}@eligible;

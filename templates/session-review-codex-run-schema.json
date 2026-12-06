@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-review-codex-run-schema.json",
+  "title": "Recibo externo da geração de propostas com Codex",
+  "description": "Recibo cooperativo, sem autenticar autor ou revisão humana. cli_dispatches conta execuções do adapter; model_calls e custo efetivos permanecem desconhecidos. O pacote local mantém model_calls=0 apenas para a etapa propose.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "id",
+    "request_id",
+    "status",
+    "preview_sha256",
+    "request_sha256",
+    "cli",
+    "runtime",
+    "profile_sha256",
+    "capability_sha256",
+    "model",
+    "cli_dispatches",
+    "model_calls",
+    "cost_usd",
+    "artifacts",
+    "outcome",
+    "proposal_count",
+    "scope",
+    "human_review_required",
+    "generalization",
+    "publication",
+    "error"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "session-review-codex-run"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "invalid-response",
+        "unknown-outcome",
+        "failed"
+      ]
+    },
+    "preview_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "request_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cli": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string"
+        },
+        "interpreter": {
+          "$ref": "#/$defs/runtime"
+        }
+      }
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime"
+    },
+    "profile_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capability_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested",
+        "resolved",
+        "identity"
+      ],
+      "properties": {
+        "requested": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "resolved": {
+          "type": "null"
+        },
+        "identity": {
+          "const": "operator-supplied-unverified"
+        }
+      }
+    },
+    "cli_dispatches": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "model_calls": {
+      "type": "null"
+    },
+    "cost_usd": {
+      "type": "null"
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request",
+        "raw",
+        "adapter",
+        "drafts",
+        "package"
+      ],
+      "properties": {
+        "request": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "adapter": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drafts": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "package": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "outcome": {
+      "enum": [
+        "drafts-ready",
+        "no-proposals",
+        null
+      ]
+    },
+    "proposal_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 5
+    },
+    "scope": {
+      "const": "single-session"
+    },
+    "human_review_required": {
+      "const": true
+    },
+    "generalization": {
+      "const": "not-demonstrated"
+    },
+    "publication": {
+      "const": "unsupported"
+    },
+    "error": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "run": {
+      "type": "string",
+      "pattern": "^\\.audora/session-(codex|proposals)/[0-9a-f]{64}/",
+      "description": "Caminho relativo à raiz verificada; o runtime recusa links, aliases e traversal."
+    },
+    "run_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_path",
+        "node_sha256",
+        "node_version"
+      ],
+      "properties": {
+        "node_path": {
+          "type": "string"
+        },
+        "node_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "node_version": {
+          "type": "string"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^\\.audora/session-(codex|proposals)/[0-9a-f]{64}/",
+          "description": "Caminho relativo à raiz verificada; o runtime recusa links, aliases e traversal."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

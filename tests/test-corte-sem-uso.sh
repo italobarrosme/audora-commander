@@ -40,9 +40,9 @@ for r in README.md README.pt-BR.md; do
 done
 assert_contains "$(tr -d '\r' < README.md)" '## The 9 skills' "skill-cleanup README EN diz 9 skills (substitui corte-sem-uso/9)"
 assert_contains "$(tr -d '\r' < README.pt-BR.md)" '## As 9 skills' "skill-cleanup README PT diz 9 skills (substitui corte-sem-uso/9)"
-# --- /10 versão: 0.12.0 superada pela 0.16.0 (skill-cleanup); 0.10.0 segue fora ---
+# --- /10 versão: 0.12.0 superada pela 0.17.0 (release-017); 0.10.0 segue fora ---
 for j in .claude-plugin/plugin.json .claude-plugin/marketplace.json; do
-  assert_contains "$(tr -d '\r' < "$j")" '"version": "0.16.0"' "skill-cleanup $j declara 0.16.0 (substitui leitura-por-secao/12)"
+  assert_contains "$(tr -d '\r' < "$j")" '"version": "0.17.0"' "release-017 $j declara 0.17.0 (substitui skill-cleanup/versão)"
   assert_not_contains "$(tr -d '\r' < "$j")" '"version": "0.10.0"' "corte-sem-uso/10 $j sem 0.10.0"
 done
 

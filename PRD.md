@@ -1,14 +1,15 @@
 # PRD — audora-commander
 
-> Última atualização: 2026-11-18
+> Última atualização: 2026-11-19
 
 ## O que é e para que serve
 
 Framework de desenvolvimento assistido por IA, distribuído como plugin de
-Claude Code, com adaptador experimental de Dreaming para Codex. Público:
+Claude Code, com procedimentos em plugin nativo Codex e adaptador experimental
+de Dreaming para Codex. Público:
 dev solo ou time pequeno em projetos web/mobile/api. Princípios: MEMORY vivo,
 planejamento just-in-time, separação O Quê/Como, processo proporcional ao risco
-e execução pela IA com decisões humanas. A versão do plugin é 0.16.0.
+e execução pela IA com decisões humanas. A versão do plugin é 0.17.0.
 
 ## Stack
 
@@ -86,9 +87,10 @@ A carga medida do percurso MEDIUM é BASE57787/FULL67062bytes; tetos58000/67100.
   falha comportamental/infraestrutura e mantém custo desconhecido como null.
   Provas, avaliação qualificada e aprovação exata precedem publicação v1.
 - Codex usa protocolo v2 e perfil sem ferramentas comprovado no binário local
-  contra provedor fictício. Autenticação/custo/modelo efetivo reais não foram
-  validados; comparação permanece experimental e publicação Codex indisponível.
-  Isso não representa integração completa das skills/hooks no harness Codex.
+  contra provedor fictício. Login isolado e revisão real de uma conversa foram
+  validados, sem propostas. Custo e modelo efetivo seguem desconhecidos;
+  comparação é experimental e publicação Codex indisponível. A entrada nativa
+  de procedimentos não representa integração completa dos hooks/permissões.
 - session-review prepara até8trechos explícitos,4000bytes cada/32000totais,
   ligados ao snapshot, manifesto, linhas e hashes. Prévia local inconclusiva,
   revisão humana obrigatória e sem inferência/publicação ou alteração canônica.
@@ -131,7 +133,7 @@ Documentos de referência: docs/fundamentos.md e a spec de design do projeto.
      fresh exige distribuição atual idêntica à prova.
 8. Candidato a nó: ressalvas do dreaming-codex aceitas no portão.
    - pilot-plan ainda vincula runners v1; comparador executável vincula Codex.
-9. Próximo passo: propostas semânticas a partir de prévia local verificada,
-   preservando citações, caráter inconclusivo e aprovação humana.
+9. Release local 0.17.0: pacote limpo e instalação nas duas CLIs; Codex usa
+   entrada com namespace e procedimentos sob demanda. Hooks Codex não portados.
 10. Futuro: piloto com modelo validado, qualificação/publicação Codex e E9
     incremental. Instalação, dados, credenciais e custos exigem operação explícita.

@@ -1,0 +1,8 @@
+{
+  "name": "audora-commander",
+  "version": "0.17.0",
+  "skills": "./codex-skills/",
+  "hooks": {
+    "hooks": {}
+  }
+}

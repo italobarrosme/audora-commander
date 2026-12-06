@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Entrada explícita; Bash nativo é dado, nunca comando montado para shell.
+set -uo pipefail
+unset BASH_ENV ENV
+command -v node >/dev/null 2>&1 || { printf '%s\n' '{"schema_version":1,"error":{"code":"runtime-unavailable","message":"Node.js indisponível"}}'; exit 3; }
+review_adapter_dir="$(cd "$(dirname "$0")" && pwd)" || exit 3
+review_bash_bin="$BASH"
+if command -v cygpath >/dev/null 2>&1; then review_bash_bin="$(cygpath -m "$review_bash_bin")"; fi
+exec node "$review_adapter_dir/session-review-codex.mjs" --bash-bin "$review_bash_bin" "$@"

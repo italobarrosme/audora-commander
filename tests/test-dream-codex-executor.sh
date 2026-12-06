@@ -13,6 +13,7 @@ fixture() {
   perl -MJSON::PP -e '
     my($file,$kind)=@ARGV;my $j=JSON::PP->new->canonical->utf8;
     my @r=({type=>"thread.started",thread_id=>"thread-fixture"},{type=>"turn.started"});
+    splice @r,1,0,{type=>"item.completed",item=>{id=>"startup-error-1",type=>"error",message=>"Synthetic startup warning"}} if $kind eq "startup-error";
     push @r,{type=>"item.completed",item=>{id=>"reason-1",type=>"reasoning",text=>"Resumo sintético"}};
     my $text=$kind eq "text"?"Resposta de transporte sem JSON":q({"decision":"keep"});
     push @r,{type=>"item.completed",item=>{id=>"message-1",type=>"agent_message",text=>$text}};
@@ -83,6 +84,13 @@ done
 rejected unknown-item 'recusa item não reconhecido'
 rejected unknown-event 'recusa evento não reconhecido'
 rejected error 'recusa erro mesmo após texto final'
+fixture startup-error
+before="$(sha256sum < "$raw")"
+parse
+assert_eq 2 "$code" 'perfil-codex-sem-avisos/2 erro antes do turno recusa transporte com final válido'
+assert_eq invalid-output "$(jqkey error code <<< "$out")" 'perfil-codex-sem-avisos/2 erro de startup permanece invalid-output'
+assert_not_contains "$out" response_text 'perfil-codex-sem-avisos/2 não normaliza resposta após erro de startup'
+assert_eq "$before" "$(sha256sum < "$raw")" 'perfil-codex-sem-avisos/2 preserva JSONL com erro de startup'
 rejected failed 'recusa turn.failed'
 rejected truncated 'recusa fluxo sem terminal'
 rejected broken-tail 'recusa cauda truncada'
@@ -171,7 +179,7 @@ fs.writeFileSync(dest,JSON.stringify(cap)+'\n');
 NODE
 node "$SP/cap.mjs" "$(nativepath "$ROOT/hooks/dream-codex.mjs")" "$(nativepath "$fake")" "$(nativepath "$cap")"
 probe() { out="$(bash "$ADAPTER" --probe --codex-bin "$fake" --codex-home "$home_selected" --capability-file "$cap_selected" --model "$model" 2>"$SP/erro")"; code=$?; }
-dispatch() { out="$(env ANTHROPIC_API_KEY=AUDORA-PARENT-ANTHROPIC OPENAI_API_KEY=AUDORA-PARENT-OPENAI CODEX_HOME=AUDORA-PARENT-CODEX-HOME CODEX_CUSTOM_ID=AUDORA-PARENT-CODEX-ID CHATGPT_ACCOUNT_ID=AUDORA-PARENT-ACCOUNT bash "$ADAPTER" --codex-bin "$fake" --codex-home "$home_selected" --capability-file "$cap_selected" --model "$model" --request "$request_selected" --raw-output "$output_selected" --timeout-seconds 1 --role evaluator 2>"$SP/erro")"; code=$?; }
+dispatch() { local dispatch_timeout_seconds="${1:-15}"; out="$(env ANTHROPIC_API_KEY=AUDORA-PARENT-ANTHROPIC OPENAI_API_KEY=AUDORA-PARENT-OPENAI CODEX_HOME=AUDORA-PARENT-CODEX-HOME CODEX_CUSTOM_ID=AUDORA-PARENT-CODEX-ID CHATGPT_ACCOUNT_ID=AUDORA-PARENT-ACCOUNT bash "$ADAPTER" --codex-bin "$fake" --codex-home "$home_selected" --capability-file "$cap_selected" --model "$model" --request "$request_selected" --raw-output "$output_selected" --timeout-seconds "$dispatch_timeout_seconds" --role evaluator 2>"$SP/erro")"; code=$?; }
 dispatch_count() { if [ -f "$fake.calls" ]; then wc -l < "$fake.calls" | tr -d ' '; else printf '0'; fi; }
 refused_probe() { probe;if [ "$code" -ne 0 ];then ok;else ko "dreaming-codex/2 $1";fi;assert_no_file "$fake.calls" 'dreaming-codex/2 recusa antes de dispatch'; }
 
@@ -185,6 +193,132 @@ if [ "$code" -eq 0 ]; then
 fi
 assert_no_file "$fake.calls" 'dreaming-codex/2 probe não dispara request'
 assert_not_contains "$out" AUTH-OPAQUE-FIXTURE-DO-NOT-READ 'dreaming-codex/2 auth opaca não aparece no probe'
+# compatibilidade-login-codex/1,/2 — somente fixtures locais, antes do dispatch.
+# Junctions seguem a convenção dos controles de links abaixo; não requerem
+# privilégio de criação de symlink de arquivo no Windows.
+for marker in auth.lock auth.json.lock; do
+  marker_path="$runtime_home/$marker"
+  printf '' > "$marker_path"
+  marker_hash="$(sha256sum < "$marker_path")"
+  probe
+  assert_eq 0 "$code" "compatibilidade-login-codex/1 aceita $marker regular vazio"
+  assert_eq 0 "$(dispatch_count)" 'compatibilidade-login-codex/1 probe de marker não dispara request'
+  assert_empty "$(cat "$SP/erro")" 'compatibilidade-login-codex/1 probe não produz stderr'
+  assert_file "$marker_path" 'compatibilidade-login-codex/1 preserva arquivo marker'
+  assert_eq 0 "$(wc -c < "$marker_path" | tr -d ' ')" 'compatibilidade-login-codex/1 preserva tamanho zero'
+  assert_eq "$marker_hash" "$(sha256sum < "$marker_path")" 'compatibilidade-login-codex/1 preserva hash dos bytes'
+  printf '%s\n' 'MARKER-CONTENT-CANARY' > "$marker_path"
+  marker_hash="$(sha256sum < "$marker_path")"
+  probe
+  assert_eq 3 "$code" "compatibilidade-login-codex/2 recusa $marker com conteúdo"
+  assert_eq 0 "$(dispatch_count)" 'compatibilidade-login-codex/2 conteúdo recusado sem dispatch'
+  assert_file "$marker_path" 'compatibilidade-login-codex/2 preserva marker recusado'
+  assert_eq "$marker_hash" "$(sha256sum < "$marker_path")" 'compatibilidade-login-codex/2 preserva conteúdo recusado'
+  rm "$marker_path"
+  mkdir "$marker_path"
+  probe
+  assert_eq 3 "$code" "compatibilidade-login-codex/2 recusa diretório $marker"
+  assert_eq 0 "$(dispatch_count)" 'compatibilidade-login-codex/2 diretório recusado sem dispatch'
+  if [ -d "$marker_path" ] && [ ! -L "$marker_path" ]; then ok; else ko 'compatibilidade-login-codex/2 preserva diretório marker'; fi
+  rmdir "$marker_path"
+  node -e 'require("node:fs").symlinkSync(process.argv[1],process.argv[2],"junction")' "$(nativepath "$SP/link-target")" "$(nativepath "$marker_path")"
+  probe
+  assert_eq 3 "$code" "compatibilidade-login-codex/2 recusa link $marker"
+  assert_eq 0 "$(dispatch_count)" 'compatibilidade-login-codex/2 link recusado sem dispatch'
+  assert_eq true "$(node -e 'process.stdout.write(String(require("node:fs").lstatSync(process.argv[1]).isSymbolicLink()))' "$(nativepath "$marker_path")")" 'compatibilidade-login-codex/2 preserva link marker'
+  node -e 'require("node:fs").unlinkSync(process.argv[1])' "$(nativepath "$marker_path")"
+done
+printf '' > "$runtime_home/auth.lock"
+printf '' > "$runtime_home/auth.json.lock"
+marker_pair_hash="$(sha256sum < "$runtime_home/auth.lock")$(sha256sum < "$runtime_home/auth.json.lock")"
+probe
+assert_eq 0 "$code" 'compatibilidade-login-codex/1 aceita os dois markers vazios juntos'
+assert_eq 0 "$(dispatch_count)" 'compatibilidade-login-codex/1 coexistência sem dispatch'
+assert_eq "$marker_pair_hash" "$(sha256sum < "$runtime_home/auth.lock")$(sha256sum < "$runtime_home/auth.json.lock")" 'compatibilidade-login-codex/1 preserva bytes dos dois markers'
+assert_file "$runtime_home/auth.lock" 'compatibilidade-login-codex/1 preserva auth.lock coexistente'
+assert_file "$runtime_home/auth.json.lock" 'compatibilidade-login-codex/1 preserva auth.json.lock coexistente'
+assert_eq 00 "$(wc -c < "$runtime_home/auth.lock" | tr -d ' ')$(wc -c < "$runtime_home/auth.json.lock" | tr -d ' ')" 'compatibilidade-login-codex/1 preserva ambos tamanhos zero'
+rm "$runtime_home/auth.lock" "$runtime_home/auth.json.lock"
+# runtime-home-codex/1,/2 — conjunto finito de nomes e tipos nativos fictícios.
+# O inventário abaixo lê somente arquivos sintéticos criados neste bloco, nunca
+# auth.json ou qualquer banco/home real; hashes comprovam a preservação da fixture.
+runtime_databases=()
+for base in goals_1.sqlite logs_2.sqlite memories_1.sqlite queue_1.sqlite; do
+  for suffix in '' -shm -wal; do runtime_databases+=("$base$suffix"); done
+done
+runtime_entries=(.sandbox installation_id "${runtime_databases[@]}")
+runtime_state() {
+  node -e 'const fs=require("node:fs"),p=require("node:path"),c=require("node:crypto"),home=process.argv[1];process.stdout.write(JSON.stringify(process.argv.slice(2).map(name=>{const file=p.join(home,name),st=fs.lstatSync(file);return {name,type:st.isSymbolicLink()?"link":st.isDirectory()?"directory":st.isFile()?"file":"other",size:st.isFile()?st.size:null,sha256:st.isFile()?c.createHash("sha256").update(fs.readFileSync(file)).digest("hex"):null,target:st.isSymbolicLink()?fs.readlinkSync(file):null};})));' "$(nativepath "$runtime_home")" "$@"
+}
+runtime_refused() {
+  local label="$1"; shift
+  local state_before="$(runtime_state "$@")"
+  probe
+  assert_eq 3 "$code" "runtime-home-codex/2 $label"
+  assert_eq 0 "$(dispatch_count)" 'runtime-home-codex/2 recusa antes de dispatch'
+  assert_eq "$state_before" "$(runtime_state "$@")" 'runtime-home-codex/2 preserva bytes e estrutura da fixture recusada'
+}
+mkdir "$runtime_home/.sandbox"
+printf '%036d' 0 > "$runtime_home/installation_id"
+for name in "${runtime_databases[@]}"; do printf '' > "$runtime_home/$name"; done
+state_before="$(runtime_state "${runtime_entries[@]}")"
+probe
+assert_eq 0 "$code" 'runtime-home-codex/1 aceita os 14 nomes exatos com bancos vazios'
+assert_eq 0 "$(dispatch_count)" 'runtime-home-codex/1 bootstrap não dispara request'
+assert_eq "$state_before" "$(runtime_state "${runtime_entries[@]}")" 'runtime-home-codex/1 preserva os 14 artefatos vazios e installation_id'
+assert_empty "$(cat "$SP/erro")" 'runtime-home-codex/1 probe de runtime não produz stderr'
+for name in "${runtime_databases[@]}"; do printf '%s' "RUNTIME-FIXTURE-$name" > "$runtime_home/$name"; done
+state_before="$(runtime_state "${runtime_entries[@]}")"
+probe
+assert_eq 0 "$code" 'runtime-home-codex/1 aceita os 12 bancos regulares com conteúdo fictício'
+assert_eq 0 "$(dispatch_count)" 'runtime-home-codex/1 runtime coexistente não dispara request'
+assert_eq "$state_before" "$(runtime_state "${runtime_entries[@]}")" 'runtime-home-codex/1 preserva conteúdo e estrutura dos 14 artefatos'
+rmdir "$runtime_home/.sandbox"
+printf '' > "$runtime_home/.sandbox"
+runtime_refused '.sandbox deve ser diretório, não arquivo' "${runtime_entries[@]}"
+rm "$runtime_home/.sandbox"
+mkdir "$runtime_home/.sandbox"
+for size in 0 35 37; do
+  node -e 'require("node:fs").writeFileSync(process.argv[1],Buffer.alloc(Number(process.argv[2]),73))' "$(nativepath "$runtime_home/installation_id")" "$size"
+  runtime_refused "installation_id com tamanho $size" "${runtime_entries[@]}"
+done
+rm "$runtime_home/installation_id"
+mkdir "$runtime_home/installation_id"
+runtime_refused 'installation_id deve ser arquivo, não diretório' "${runtime_entries[@]}"
+rmdir "$runtime_home/installation_id"
+printf '%036d' 0 > "$runtime_home/installation_id"
+for name in "${runtime_databases[@]}"; do
+  rm "$runtime_home/$name"
+  mkdir "$runtime_home/$name"
+  runtime_refused "$name deve ser arquivo, não diretório" "${runtime_entries[@]}"
+  rmdir "$runtime_home/$name"
+  printf '%s' "RUNTIME-FIXTURE-$name" > "$runtime_home/$name"
+done
+for name in goals_2.sqlite logs_3.sqlite memories_2.sqlite queue_2.sqlite; do
+  printf '%s' 'UNKNOWN-VERSION-FIXTURE' > "$runtime_home/$name"
+  runtime_refused "recusa versão desconhecida $name" "${runtime_entries[@]}" "$name"
+  rm "$runtime_home/$name"
+done
+for name in .sandbox installation_id goals_1.sqlite; do
+  if [ "$name" = .sandbox ]; then rmdir "$runtime_home/$name"; else rm "$runtime_home/$name"; fi
+  node -e 'require("node:fs").symlinkSync(process.argv[1],process.argv[2],"junction")' "$(nativepath "$SP/link-target")" "$(nativepath "$runtime_home/$name")"
+  runtime_refused "recusa runtime por link $name" "${runtime_entries[@]}"
+  node -e 'require("node:fs").unlinkSync(process.argv[1])' "$(nativepath "$runtime_home/$name")"
+  if [ "$name" = .sandbox ]; then mkdir "$runtime_home/$name"
+  elif [ "$name" = installation_id ]; then printf '%036d' 0 > "$runtime_home/$name"
+  else printf '%s' "RUNTIME-FIXTURE-$name" > "$runtime_home/$name"; fi
+done
+for name in AGENTS.md config.toml; do
+  printf '%s' 'INSTRUCTION-WITH-RUNTIME-FIXTURE' > "$runtime_home/$name"
+  runtime_refused "recusa $name mesmo com runtime compatível" "${runtime_entries[@]}" "$name"
+  rm "$runtime_home/$name"
+done
+mkdir "$runtime_home/plugins"
+runtime_refused 'recusa plugins mesmo com runtime compatível' "${runtime_entries[@]}" plugins
+rmdir "$runtime_home/plugins"
+rm "$runtime_home/installation_id"
+for name in "${runtime_databases[@]}"; do rm "$runtime_home/$name"; done
+rmdir "$runtime_home/.sandbox"
 for name in AGENTS.md AGENTS.override.md config.toml; do
   printf '%s\n' 'INSTRUCTION-FIXTURE-NOT-FOR-MODEL' > "$runtime_home/$name"
   refused_probe "recusa home com $name"
@@ -232,13 +366,16 @@ assert_not_contains "$capture" --trust 'dreaming-codex/2 nenhuma confiança pers
 assert_eq disabled "$(jqkey catalog models 0 shell_type <<< "$capture")" 'dreaming-codex/2 catálogo sem shell'
 assert_eq null "$(jqkey catalog models 0 apply_patch_tool_type <<< "$capture")" 'dreaming-codex/2 catálogo sem patch'
 assert_eq '[]' "$(jqkey catalog models 0 experimental_supported_tools <<< "$capture")" 'dreaming-codex/2 catálogo sem tools experimentais'
+assert_eq false "$(jqkey config features.multi_agent <<< "$capture")" 'perfil-codex-sem-avisos/1 desabilita multi_agent pela chave atual'
+assert_eq true "$(jqkey config suppress_unstable_features_warning <<< "$capture")" 'perfil-codex-sem-avisos/1 suprime aviso de recurso experimental'
+assert_eq absent "$(perl -MJSON::PP -0777 -e 'my $d=decode_json(join "",<STDIN>);print exists($d->{config}{"features.collab"})?"present":"absent"' <<< "$capture")" 'perfil-codex-sem-avisos/1 remove chave exata features.collab'
 assert_contains "$(jqkey schema properties <<< "$capture")" decision 'dreaming-codex/2 schema fixo do evaluator'
 
 printf '%s\n' malformed > "$fake.mode";output_selected="$SP/malformed.jsonl";dispatch
 assert_eq 2 "$code" 'dreaming-codex/3 raw malformado falha no parser'
 assert_eq 2 "$(dispatch_count)" 'dreaming-codex/3 falha de parsing não causa retry'
 assert_file "$output_selected" 'dreaming-codex/3 erro preserva raw para inspeção'
-printf '%s\n' timeout > "$fake.mode";output_selected="$SP/timeout.jsonl";dispatch
+printf '%s\n' timeout > "$fake.mode";output_selected="$SP/timeout.jsonl";dispatch 1
 assert_eq 1 "$code" 'dreaming-codex/2 timeout interrompe processo fictício'
 assert_eq 3 "$(dispatch_count)" 'dreaming-codex/2 timeout não causa retry'
 assert_contains "$out" timeout 'dreaming-codex/3 timeout explicita resultado desconhecido'

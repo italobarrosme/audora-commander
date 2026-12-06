@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-review-drafts-schema.json",
+  "title": "Rascunhos explícitos para propostas locais",
+  "description": "Até 65536 bytes de JSON estrito, sem chaves duplicadas. A origem declarada do rascunho não autentica autoria ou aprovação. O comando confere limites em bytes UTF-8 e citações à prévia verificada.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "kind", "preview_sha256", "proposals"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "session-review-drafts"},
+    "preview_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "proposals": {"type": "array", "minItems": 0, "maxItems": 5, "items": {"$ref": "#/$defs/proposal"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S", "description": "Não vazio ou só whitespace; máximo 2000 bytes UTF-8 por campo e 16000 bytes somados no pacote."},
+    "proposal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["observation", "interpretation", "recommendation", "limitations", "excerpt_indexes"],
+      "properties": {
+        "observation": {"$ref": "#/$defs/text"},
+        "interpretation": {"$ref": "#/$defs/text"},
+        "recommendation": {"$ref": "#/$defs/text"},
+        "limitations": {"$ref": "#/$defs/text"},
+        "excerpt_indexes": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 8}}
+      }
+    }
+  }
+}

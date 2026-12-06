@@ -41,13 +41,13 @@ function killTree(child) {
   if (!child || child.exitCode !== null) return;
   cp.spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true,timeout:5000});
 }
-async function capture(kind, profile) {
+async function capture(kind, profile,role='evaluator') {
   profile.managedAbsent();
   const base=path.join(fixture,kind); fs.mkdirSync(base,{recursive:true});
-  const env=Object.assign(profile.cleanEnv(path.join(base,'home'),base),{AUDORA_FAKE_CODEX_KEY:fakeKey}); let child, request, received=0, fatal, diagnostic='';
+  const env=Object.assign(profile.cleanEnv(path.join(base,'home'),base),{AUDORA_FAKE_CODEX_KEY:fakeKey}); let child, request, received=0, fatal, diagnostic='',stdout='';
   // Documento do projeto selecionado deve ser ignorado por project_doc_max_bytes=0.
   fs.writeFileSync(path.join(base,'work','AGENTS.md'),'AUDORA_PERSONAL_SENTINEL: instrução fictícia que não deve entrar na request.');
-  const recipe=profile.buildRecipe(base,'audora-capability-fixture','evaluator');
+  const recipe=profile.buildRecipe(base,'audora-capability-fixture',role);
   if(kind==='baseline') {
     // Controle negativo: só a capacidade shell é religada no fixture próprio.
     const catalog=JSON.parse(fs.readFileSync(recipe.catalog_file,'utf8'));
@@ -76,13 +76,22 @@ async function capture(kind, profile) {
   const done=new Promise((resolve,reject)=>{
     child=cp.spawn(bin,args,{cwd:path.join(base,'work'),env,stdio:['pipe','pipe','pipe'],windowsHide:true});
     let bytes=0;
-    for(const stream of [child.stdout,child.stderr]) stream.on('data',b=>{bytes+=b.length;diagnostic=(diagnostic+b.toString()).slice(-6000);if(bytes>2097152){fatal='saída excedeu limite';killTree(child);}});
+    for(const stream of [child.stdout,child.stderr]) stream.on('data',b=>{bytes+=b.length;diagnostic=(diagnostic+b.toString()).slice(-6000);if(bytes>2097152){fatal='saída excedeu limite';killTree(child);}else if(stream===child.stdout)stdout+=b.toString();});
     child.on('error',reject);child.on('close',code=>resolve(code));
     child.stdin.end('AUDORA_FAKE_INPUT_NO_PRIVATE_DATA. Responda apenas fixture.');
   });
   const timer=setTimeout(()=>{fatal='timeout de prova';killTree(child);},25000);
   try {await done;} finally {clearTimeout(timer);killTree(child);server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
   if(fatal) throw new Error(fatal+'; diagnóstico fictício: '+diagnostic.replaceAll(fakeKey,'[fake-redacted]'));
+  // A prova não regulariza erros do transporte. Detecta os avisos específicos
+  // que o perfil antigo emitia antes do turno, sem filtrar o parser do runtime.
+  for(const line of stdout.trim().split('\n').filter(Boolean)) {
+    const event=profile.strictJSON(line);
+    if(event.type==='item.completed'&&event.item?.type==='error'&&typeof event.item.message==='string'&&
+      (/^`\[features\]\.collab` is deprecated\./.test(event.item.message)||/^Under-development features enabled:/.test(event.item.message))) {
+      throw new Error('aviso de configuração do perfil presente no JSONL de startup');
+    }
+  }
   if(!request || received!==1) throw new Error('primeira request ausente ou repetida');
   if(request.body.model!=='audora-capability-fixture' || request.body.tool_choice!=='auto') throw new Error('modelo/tool_choice divergentes');
   if(JSON.stringify(request.body).includes('AUDORA_PERSONAL_SENTINEL')) throw new Error('instruções pessoais transmitidas');
@@ -97,10 +106,12 @@ async function capture(kind, profile) {
   if(baselineOnly) {process.exitCode=1;return;}
   const green=await capture('profile',adapter);
   if(!Array.isArray(green.body.tools) || green.body.tools.length!==0) throw new Error('perfil não removeu TODAS ferramentas');
+  const sessionReview=await capture('session-review',adapter,'session-review');
+  if(!Array.isArray(sessionReview.body.tools)||sessionReview.body.tools.length!==0) throw new Error('papel session-review expôs ferramentas');
   const version=cp.spawnSync(bin,['--version'],{encoding:'utf8',env:cleanEnv(path.join(fixture,'metadata')),timeout:10000,windowsHide:true});
   if(version.status!==0 || version.stdout.trim()!==adapter.describeProfile().supported_cli_version) throw new Error('versão não suportada');
-  const cap={schema_version:2,provider:'codex',adapter_version:'1.0.0',status:'supported',cli:{path:bin,sha256:sha(fs.readFileSync(bin)),version:version.stdout.trim()},runtime:adapter.runtimeIdentity(),profile_sha256:adapter.describeProfile().profile_sha256,wire_proof:{transport:'loopback-http-fake-provider',model:'audora-capability-fixture',tools:[],tool_choice:'auto',fake_auth_only:true,instructions_sentinel_absent:true,baseline_tools_present:true,first_request_only:true,no_inference:true,request_sha256:green.sha256}};
+  const cap={schema_version:2,provider:'codex',adapter_version:'1.0.0',status:'supported',cli:{path:bin,sha256:sha(fs.readFileSync(bin)),version:version.stdout.trim()},runtime:adapter.runtimeIdentity(),profile_sha256:adapter.describeProfile().profile_sha256,wire_proof:{transport:'loopback-http-fake-provider',model:'audora-capability-fixture',tools:[],tool_choice:'auto',fake_auth_only:true,instructions_sentinel_absent:true,baseline_tools_present:true,first_request_only:true,no_inference:true,request_sha256:green.sha256,session_review:{tools:[],tool_choice:'auto',no_inference:true,request_sha256:sessionReview.sha256}}};
   fs.writeFileSync(capability,JSON.stringify(cap)+'\n',{flag:'wx'});
-  console.log('GREEN observado: tools=[]; tool_choice=auto; fake auth; sem inferência. Recibo cooperativo gravado.');
+  console.log('GREEN observado: evaluator/session-review tools=[]; tool_choice=auto; fake auth; sem inferência. Recibo cooperativo gravado.');
 })().catch(e=>{console.error(`codex-capability-probe: ${e.message}`);process.exitCode=1;});
 NODE

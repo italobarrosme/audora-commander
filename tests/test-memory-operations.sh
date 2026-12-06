@@ -29,6 +29,9 @@ for path in hooks/memory-provenance hooks/trace-normalize \
   templates/dream-pilot-codex-schema.json templates/dream-evaluation-codex-schema.json \
   hooks/session-review templates/session-review-selection-schema.json \
   templates/session-review-preview-schema.json skills/memory/references/session-review.md \
+  templates/session-review-drafts-schema.json templates/session-review-proposals-schema.json \
+  hooks/session-review-codex hooks/session-review-codex.mjs \
+  templates/session-review-codex-request-schema.json templates/session-review-codex-run-schema.json \
   agents/curador.md skills/memory/references/dreaming.md \
   hooks/cleanup-managed templates/memory-policy.json \
   skills/memory/references/permissoes.md; do

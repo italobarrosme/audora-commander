@@ -9,7 +9,7 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const MAX_RAW=2097152, MAX_REQUEST=1048576;
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const fail=(code,message,exit=3)=>{const e=new Error(message);e.code=code;e.exit=exit;throw e;};
-function strictJSON(text) {
+export function strictJSON(text) {
   // JSON.parse perde chaves repetidas. Detecte ambiguidade antes de interpretar.
   let i=0;
   const space=()=>{while(/\s/.test(text[i]||'')&&i<text.length)i++;};
@@ -102,9 +102,12 @@ function homeCompatible(home) {
   if(!fs.statSync(real).isDirectory()||fs.lstatSync(home).isSymbolicLink()) fail('incompatible-home','Home Codex deve ser diretório explícito sem link');
   // Inspeção somente de nomes/metadados; auth é opaca, nunca aberta pelo adapter/probe.
   const allowed=new Set(['auth.json','auth','version.json','models_cache.json','log','logs','tmp','sessions','archived_sessions','history.jsonl','state_5.sqlite','state_5.sqlite-shm','state_5.sqlite-wal','state_6.sqlite','state_6.sqlite-shm','state_6.sqlite-wal','.codex-global-state.json','sqlite','shell_snapshots']);
+  const nativeDatabases=new Set(['goals_1.sqlite','goals_1.sqlite-shm','goals_1.sqlite-wal','logs_2.sqlite','logs_2.sqlite-shm','logs_2.sqlite-wal','memories_1.sqlite','memories_1.sqlite-shm','memories_1.sqlite-wal','queue_1.sqlite','queue_1.sqlite-shm','queue_1.sqlite-wal']);
   for(const name of fs.readdirSync(real)) {
     const st=fs.lstatSync(path.join(real,name));
-    if(st.isSymbolicLink()||!allowed.has(name)) fail('incompatible-home','Home Codex contém configuração, instruções ou extensão incompatível');
+    const emptyAuthLock=(name==='auth.lock'||name==='auth.json.lock')&&st.isFile()&&st.size===0;
+    const nativeRuntimeState=(name==='.sandbox'&&st.isDirectory())||(name==='installation_id'&&st.isFile()&&st.size===36)||(nativeDatabases.has(name)&&st.isFile());
+    if(st.isSymbolicLink()||(!allowed.has(name)&&!emptyAuthLock&&!nativeRuntimeState)) fail('incompatible-home','Home Codex contém configuração, instruções ou extensão incompatível');
   }
   return real;
 }
@@ -126,6 +129,10 @@ export function probe(options) {
     const capBytes=fs.readFileSync(options['capability-file']);
     let cap;try {cap=json(capBytes);}catch {fail('invalid-capability','Recibo inválido ou ambíguo');}const w=cap.wire_proof;
     if(cap.schema_version!==2||cap.provider!=='codex'||cap.adapter_version!=='1.0.0'||cap.status!=='supported'||!same(cap.cli,cli)||!same(cap.runtime,runtimeIdentity())||cap.profile_sha256!==profile.profile_sha256||!w||w.transport!=='loopback-http-fake-provider'||w.model!=='audora-capability-fixture'||!Array.isArray(w.tools)||w.tools.length||w.tool_choice!=='auto'||w.fake_auth_only!==true||w.instructions_sentinel_absent!==true||w.baseline_tools_present!==true||w.first_request_only!==true||w.no_inference!==true||!(/^[a-f0-9]{64}$/).test(w.request_sha256)) fail('invalid-capability','Recibo incompatível com CLI, runtime, perfil ou prova de fio');
+    if(options.role==='session-review') {
+      const roleProof=w.session_review;
+      if(!roleProof||!Array.isArray(roleProof.tools)||roleProof.tools.length||roleProof.tool_choice!=='auto'||roleProof.no_inference!==true||!(/^[a-f0-9]{64}$/).test(roleProof.request_sha256)) fail('invalid-capability','Recibo sem prova do papel session-review');
+    }
     return {schema_version:2,provider:'codex',adapter_version:'1.0.0',status:'supported',cli,runtime:runtimeIdentity(),profile_sha256:profile.profile_sha256,capability_sha256:sha(capBytes)};
   } finally {fs.rmSync(base,{recursive:true,force:true});}
 }
@@ -134,7 +141,7 @@ function killTree(child) {
   if(process.platform==='win32') cp.spawnSync(path.join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true,timeout:5000});
   else child.kill('SIGKILL');
 }
-async function dispatch(options) {
+async function dispatch(options,onDispatch) {
   probe(options);
   const source=options.request;
   if(!fs.statSync(source).isFile()||fs.statSync(source).size>MAX_REQUEST) fail('invalid-request','Request ausente ou excedeu limite',2);
@@ -149,14 +156,16 @@ async function dispatch(options) {
     const command=cliCommand(fs.realpathSync(options['codex-bin']),recipe.args);
     fd=fs.openSync(options['raw-output'],'wx');
     let bytes=0,reason;
+    const stop=code=>{if(reason)return;reason=code;killTree(child);};
     const closed=new Promise((resolve,reject)=>{
       child=cp.spawn(command.command,command.args,{cwd:path.join(base,'work'),env,stdio:['pipe','pipe','pipe'],windowsHide:true});
+      if(child.pid&&onDispatch) {try {onDispatch();}catch {killTree(child);reject(Object.assign(new Error('Registro da tentativa indisponível'),{code:'dispatch-record-failed',exit:1}));return;}}
       child.on('error',()=>reject(Object.assign(new Error('CLI não iniciou'),{code:'cli-failed',exit:1})));
-      child.stdout.on('data',b=>{bytes+=b.length;if(bytes>MAX_RAW){reason='output-limit';killTree(child);}else fs.writeSync(fd,b);});
-      let errors=0;child.stderr.on('data',b=>{errors+=b.length;if(errors>MAX_RAW){reason='output-limit';killTree(child);}});
+      child.stdout.on('data',b=>{bytes+=b.length;if(bytes>MAX_RAW)stop('output-limit');else fs.writeSync(fd,b);});
+      let errors=0;child.stderr.on('data',b=>{errors+=b.length;if(errors>MAX_RAW)stop('output-limit');});
       child.on('close',resolve);child.stdin.on('error',()=>{});child.stdin.end(input);
     });
-    const timer=setTimeout(()=>{reason='timeout';killTree(child);},Number(options['timeout-seconds'])*1000);
+    const timer=setTimeout(()=>stop('timeout'),Number(options['timeout-seconds'])*1000);
     let exit;try {exit=await closed;}finally {clearTimeout(timer);killTree(child);}
     fs.closeSync(fd);fd=undefined;
     if(reason) fail(reason,'Execução interrompida; resultado desconhecido',1);
@@ -176,9 +185,16 @@ function argumentsFor(argv) {
   if(typeof options.model!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$/).test(options.model)) fail('invalid-arguments','Modelo explícito inválido',2);
   if(options['parse-only']) {if(Object.keys(options).some(k=>!['parse-only','model'].includes(k)))fail('invalid-arguments','Parser puro não aceita execução',2);return options;}
   for(const k of ['codex-bin','codex-home','capability-file']) if(!options[k])fail('invalid-arguments','CLI, home e recibo explícitos obrigatórios',2);
-  if(options.probe) {if(Object.keys(options).some(k=>!['probe','codex-bin','codex-home','capability-file','model'].includes(k)))fail('invalid-arguments','Probe não aceita request',2);return options;}
-  if(!options.request||!options['raw-output']||!['curator','reviewer','evaluator'].includes(options.role)||!(/^[0-9]+$/).test(options['timeout-seconds']||'')||Number(options['timeout-seconds'])<1||Number(options['timeout-seconds'])>300) fail('invalid-arguments','Request, raw-output, papel e timeout1..300 obrigatórios',2);
+  if(options.probe) {if(Object.keys(options).some(k=>!['probe','codex-bin','codex-home','capability-file','model','role'].includes(k))||(options.role&&!['curator','reviewer','evaluator','session-review'].includes(options.role)))fail('invalid-arguments','Probe não aceita request ou papel inválido',2);return options;}
+  if(!options.request||!options['raw-output']||!['curator','reviewer','evaluator','session-review'].includes(options.role)||!(/^[0-9]+$/).test(options['timeout-seconds']||'')||Number(options['timeout-seconds'])<1||Number(options['timeout-seconds'])>300) fail('invalid-arguments','Request, raw-output, papel e timeout1..300 obrigatórios',2);
   return options;
+}
+export async function execute(options,{onDispatch}={}) {
+  const keys=['codex-bin','codex-home','capability-file','model','request','raw-output','timeout-seconds','role'];
+  if(!options||typeof options!=='object'||Object.keys(options).some(k=>!keys.includes(k))||keys.some(k=>typeof options[k]!=='string')) fail('invalid-arguments','Opções de execução inválidas',2);
+  if(onDispatch!==undefined&&typeof onDispatch!=='function') fail('invalid-arguments','Observador de dispatch inválido',2);
+  const parsed=argumentsFor(keys.flatMap(k=>['--'+k,options[k]]));
+  return dispatch(parsed,onDispatch);
 }
 async function main() {
   try {

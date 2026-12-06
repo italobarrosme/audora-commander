@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-review-proposals-schema.json",
+  "title": "Pacote de propostas locais assistidas",
+  "description": "Texto não confiável, sem prova de verdade ou generalização. Requer revisão humana; publicação indisponível. Tetos UTF-8 de texto são separados do JSON completo, limitado a 262144 bytes. Evidências citam a prévia sem duplicar seu texto.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "kind", "id", "status", "outcome", "scope", "generalization", "human_review_required", "publication", "model_calls", "trust", "sources", "limits", "proposal_count", "text_bytes", "proposals"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "session-review-proposals"},
+    "id": {"$ref": "#/$defs/sha256"},
+    "status": {"const": "inconclusive"},
+    "outcome": {"enum": ["drafts-ready", "no-proposals"]},
+    "scope": {"const": "single-session"},
+    "generalization": {"const": "not-demonstrated"},
+    "human_review_required": {"const": true},
+    "publication": {"const": "unsupported"},
+    "model_calls": {"const": 0},
+    "trust": {"const": "untrusted-assisted-drafts"},
+    "sources": {
+      "type": "object", "additionalProperties": false,
+      "required": ["root_sha256", "preview_id", "preview_sha256", "drafts_sha256"],
+      "properties": {"root_sha256": {"$ref": "#/$defs/sha256"}, "preview_id": {"$ref": "#/$defs/sha256"}, "preview_sha256": {"$ref": "#/$defs/sha256"}, "drafts_sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_proposals", "max_citations", "max_field_bytes", "max_text_bytes"],
+      "properties": {"max_proposals": {"const": 5}, "max_citations": {"const": 8}, "max_field_bytes": {"const": 2000}, "max_text_bytes": {"const": 16000}}
+    },
+    "proposal_count": {"type": "integer", "minimum": 0, "maximum": 5},
+    "text_bytes": {"type": "integer", "minimum": 0, "maximum": 16000},
+    "proposals": {
+      "type": "array", "minItems": 0, "maxItems": 5,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "observation", "interpretation", "recommendation", "limitations", "evidence"],
+        "properties": {
+          "id": {"$ref": "#/$defs/sha256"},
+          "observation": {"$ref": "#/$defs/text"}, "interpretation": {"$ref": "#/$defs/text"}, "recommendation": {"$ref": "#/$defs/text"}, "limitations": {"$ref": "#/$defs/text"},
+          "evidence": {
+            "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["excerpt_index", "snapshot_line", "original_line", "line_sha256", "role", "pointer", "start_byte", "end_byte", "sha256"],
+              "properties": {
+                "excerpt_index": {"type": "integer", "minimum": 1, "maximum": 8},
+                "snapshot_line": {"type": "integer", "minimum": 1, "maximum": 100000},
+                "original_line": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+                "line_sha256": {"$ref": "#/$defs/sha256"},
+                "role": {"enum": ["user", "assistant", "tool"]},
+                "pointer": {"type": "string", "pattern": "^/payload/(content/(0|[1-9][0-9]{0,5})/text|message|output)$"},
+                "start_byte": {"type": "integer", "minimum": 0, "maximum": 1048576},
+                "end_byte": {"type": "integer", "minimum": 1, "maximum": 1048576},
+                "sha256": {"$ref": "#/$defs/sha256"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "text": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"}}
+}

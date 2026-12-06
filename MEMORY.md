@@ -10,7 +10,7 @@ memory-schema: 1
 
 ## Propósito [carga: sempre]
 
-Plugin de Claude Code que implementa um framework de desenvolvimento assistido
+Framework com plugin Claude Code e entrada procedural Codex, assistido
 por IA com 5 princípios: MEMORY vivo, planejamento just-in-time, separação O-Quê/Como, processo
 proporcional ao risco, e IA executa / humano decide. Público: dev solo ou
 time pequeno em projetos web/mobile/api.
@@ -33,9 +33,9 @@ time pequeno em projetos web/mobile/api.
   tem também `## Bloco de fechamento` apontando
   `templates/bloco-fechamento-template.md` (skill-ferramenta não tem).
 - **como-rodar**: `bash tests/run.sh` (suíte do plugin, em paralelo; exit 1
-  se algo falha; `SUITE_JOBS=1` = em série). Validação de instalação = `claude plugin uninstall
-  audora-commander@audora-commander-dev && ./install.sh` seguido do
-  checklist do README.md em sessão interativa. Rodar
+  se algo falha; `SUITE_JOBS=1` = em série). Instalação usa release limpa,
+  conferência de hashes e registro nas CLIs, seguida do checklist do README.md
+  em sessão interativa. Não copiar workspace com dados privados. Rodar
   evals de comportamento: `bash tests/evals.sh` (manual, custa; fora do `run.sh`).
 - **ferramenta-e2e**: `claude -p` (projeto não-web, sem docker) — sessão
   real do Claude Code com o plugin instalado do cache.
@@ -121,6 +121,16 @@ Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta sele
 - dreaming-codex | delivered | Dreaming com Codex → docs/audora/arquivo/2026-11-18-dreaming-codex.md
 - piloto-codex-real | delivered | Preparo do piloto Codex → docs/audora/arquivo/2026-11-18-piloto-codex-real.md
 - revisao-conversa-local | delivered | Revisão local de conversa → docs/audora/arquivo/2026-11-18-revisao-conversa-local.md
+- propostas-conversa-local | delivered | Propostas locais citadas | Verificar a prévia completa e preparar propostas locais assistidas com citações rastreáveis. | propostas, conversa, previa, verificacao, citacoes | hooks/session-review, templates/session-review-drafts-schema.json, tests/test-session-review-proposals.sh
+- propostas-codex-integradas | delivered | Propostas com Codex | Integrar a prévia verificada ao executor Codex para produzir rascunhos citados revisáveis. | codex, propostas, conversa, citacoes, executor | hooks/session-review-codex, hooks/dream-codex.mjs, templates/dream-codex-profile.json
+- piloto-conversa-executado | delivered | Piloto da conversa | Executar um piloto limitado aos trechos verificados da conversa e avaliar os rascunhos sem publicar memória. | piloto, codex, conversa, autenticacao, propostas | hooks/session-review-codex, docs/audora/memory/propostas-codex-integradas.md
+- compatibilidade-login-codex | delivered | Compatibilidade do login Codex | Aceitar somente os marcadores vazios regulares de trava que o login Codex cria no home dedicado. | codex, login, locks, compatibilidade, isolamento | hooks/dream-codex.mjs, tests/test-dream-codex-executor.sh
+- perfil-codex-sem-avisos | delivered | Perfil Codex sem avisos | Eliminar dois avisos conhecidos do perfil Codex sem aceitar eventos de erro como resposta válida. | codex, perfil, avisos, jsonl, compatibilidade | templates/dream-codex-profile.json, tests/codex-capability-probe.sh, tests/test-dream-codex-executor.sh
+- piloto-codex-confirmacao | delivered | Confirmação do piloto Codex | Confirmar o perfil corrigido com uma execução adicional limitada e preservar o diagnóstico da primeira tentativa. | piloto, codex, confirmacao, validacao | hooks/session-review-codex, docs/audora/memory/perfil-codex-sem-avisos.md
+- runtime-home-codex | delivered | Estado do runtime Codex | Reconhecer por metadados o estado nativo gerado pelo CLI no home dedicado sem carregar configurações pessoais. | codex, runtime, home, cache, metadados | hooks/dream-codex.mjs, tests/test-dream-codex-executor.sh
+- preflight-dreaming-operacao | delivered | Preflight incremental Dreaming | Comparar corpora sanitizados por evento sem chamar modelos ou presumir progresso e aceite do piloto. | dreaming, incremental, preflight, corpus, e9 | hooks/dream, templates/dream-lifecycle-plan-schema.json, tests/test-dream-lifecycle.sh
+- ativacao-memoria-transacional | discarded | Ativação do store local | Preparar e ativar o gateway transacional neste workspace somente após revisar os backups brutos e autorizar seu efeito. | memoria, ativacao, transacao, backup, cas | hooks/memory-store, docs/audora/provenance/transactions/
+- release-017-multiharness | delivered | Release local 0.17.0 | Pacote limpo instalado e verificado no Claude Code e Codex; entrada Codex procedural, sem hooks automáticos. | release, instalacao, claude, codex | .claude-plugin/, .codex-plugin/, codex-skills/, RELEASE.md
 
 <!-- Regras de manutenção: ver templates/MEMORY-template.md (skill memory).
      Nós entregues até 2026-08-24 vivem no legado
