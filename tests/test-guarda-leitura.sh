@@ -162,4 +162,13 @@ assert_contains "$sk" 'SessionStart e os guards de memória não estão integrad
 assert_eq '{"artifacts":["hooks/leitura-guard"],"declared":false,"id":"read_guard","required":false,"semantics":"requires-user-hook-trust"}' \
   "$(campo $CAP harnesses codex capabilities 4)" "guarda-leitura/12 capacidade Codex não declarada"
 bash tests/codex-hook-probe.sh >/dev/null 2>&1; assert_eq 3 "$?" "guarda-leitura/12 sonda sem --codex-bin → 3"
+
+# === READMEs (/12) ===
+en="$(flat README.md)"; pt="$(flat README.pt-BR.md)"
+assert_contains "$en" '`leitura-guard` hook (PreToolUse)' "guarda-leitura/12 README EN cita o hook"
+assert_contains "$en" 'only runs after you trust it in /hooks' "guarda-leitura/12 README EN avisa da confiança"
+assert_contains "$en" 'over 200 lines; an explicit range always passes, and so do `docs/audora/` and the plugin' "guarda-leitura/12 README EN diz o que passa"
+assert_contains "$pt" 'hook `leitura-guard` (PreToolUse)' "guarda-leitura/12 README PT cita o hook"
+assert_contains "$pt" 'só roda depois que você confiar nele em /hooks' "guarda-leitura/12 README PT avisa da confiança"
+assert_contains "$pt" 'mais de 200 linhas; faixa explícita sempre passa, e também `docs/audora/` e os arquivos do plugin' "guarda-leitura/12 README PT diz o que passa"
 report

@@ -59,7 +59,9 @@ codex plugin add audora-commander@audora-commander-releases
 Verify with `claude plugin list --json` and `codex plugin list --json`,
 then open a new session. Codex exposes an Audora entry skill that reads the
 canonical procedures on demand. Its `procedures-only` adapter has no automatic
-SessionStart or memory guards; run those checks explicitly. Existing personal
+SessionStart or memory guards; run those checks explicitly. Its only hook, the
+read guard `leitura-guard`, only runs after you trust it in /hooks; until then
+Codex skips it without a warning. Existing personal
 skills are preserved. See [release notes](RELEASE.md) for remaining limits.
 
 Never install a development workspace containing `.audora`, credentials,
@@ -247,7 +249,10 @@ Details per skill: [Skills in detail](#skills-in-detail).
   Reads code by snippet: what the map points to (a file over 200 lines is
   never read whole), a symbol search outside it, and import, inheritance,
   registration or config links; the 3rd read outside the map is added to
-  it, and modifying a file outside the map goes back to `plan`. Per
+  it, and modifying a file outside the map goes back to `plan`. In a project
+  with an Audora `MEMORY.md`, the `leitura-guard` hook (PreToolUse) refuses
+  whole reads (Read or shell) of files over 200 lines; an explicit range always
+  passes, and so do `docs/audora/` and the plugin's own files. Per
   task: RED — one minimal test
   citing `<id>/<n>`, seen failing for the right reason; GREEN — the minimum,
   with the whole suite green (or the Constitution's `gate:` exiting 0);

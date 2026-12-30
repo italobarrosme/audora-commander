@@ -58,7 +58,9 @@ codex plugin add audora-commander@audora-commander-releases
 Confira com `claude plugin list --json` e `codex plugin list --json` e abra
 uma nova sessão. No Codex, a skill de entrada lê os procedimentos canônicos
 sob demanda. O adaptador `procedures-only` não tem SessionStart ou guards de
-memória automáticos; execute essas verificações explicitamente. Skills pessoais
+memória automáticos; execute essas verificações explicitamente. O único hook
+dele, a trava de leitura `leitura-guard`, só roda depois que você confiar nele em
+/hooks; até lá o Codex o ignora sem avisar. Skills pessoais
 existentes são preservadas. Veja os limites nas [notas da release](RELEASE.md).
 
 Não instale um workspace de desenvolvimento que contenha `.audora`, credenciais,
@@ -247,7 +249,10 @@ Detalhe por skill: [As skills em detalhe](#as-skills-em-detalhe).
   o que o mapa aponta (arquivo com mais de 200 linhas nunca inteiro), busca
   do símbolo fora dele e ligações de import, herança, registro ou
   configuração; a 3ª leitura fora do mapa entra nele, e modificar arquivo
-  fora do mapa volta ao `plan`. Por tarefa: RED — um teste mínimo citando `<id>/<n>`,
+  fora do mapa volta ao `plan`. Em projeto com `MEMORY.md` do Audora, o hook
+  `leitura-guard` (PreToolUse) recusa leitura inteira (Read ou shell) de arquivo
+  com mais de 200 linhas; faixa explícita sempre passa, e também `docs/audora/` e
+  os arquivos do plugin. Por tarefa: RED — um teste mínimo citando `<id>/<n>`,
   visto falhando pelo motivo certo; GREEN — o mínimo, com a suíte toda verde
   (ou o `gate:` da Constituição saindo 0); REFACTOR; COMMIT citando o
   critério. Os testes cobrem integração real e caminhos de erro e borda.

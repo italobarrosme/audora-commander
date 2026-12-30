@@ -59,26 +59,32 @@ comando de shell que só despeja o conteúdo (`cat`, `nl`, `less`, `more`,
 
 ## fora-de-escopo
 
-Modelo barato para resumir leitura ou escrever código; reduzir saída de suíte e
-de `git diff`; impedir que o modelo leia o arquivo inteiro em fatias (só medir);
-limite configurável; leitura feita por script (`python`, `node`, `awk`); outros
-hooks do Audora no Codex.
+Modelo barato para resumir leitura ou escrever código; reduzir saída de suíte e de `git diff`; impedir que o modelo leia o arquivo inteiro em fatias (só medir); limite configurável; leitura feita por script (`python`, `node`, `awk`); outros hooks do Audora no Codex.
 
 ## decisoes
 
-- 2026-12-30 (humano): leitura inteira de arquivo grande é sempre bloqueada, e
-  leitura com faixa explícita passa, mesmo que a faixa seja grande. Descartadas:
-  bloquear sem saída (trava quando o arquivo inteiro é necessário) e liberar na
-  segunda tentativa (o modelo aprende a insistir).
-- 2026-12-30 (humano): Claude e Codex na mesma demanda. Descartado: Claude
-  primeiro (deixaria o Codex sem a melhoria pedida para os dois).
-- 2026-12-30 (humano): age só em projeto com Audora. Descartado: todo projeto
-  (mudaria repositórios que não usam o framework).
-- 2026-12-30 (humano): `docs/audora/` e arquivos do plugin passam inteiros.
-  Descartados: todo Markdown (README longo seguiria entrando) e nenhuma exceção
-  (planos reais têm de 302 a 852 linhas e a execute os lê inteiros).
+- 2026-12-30 (humano): leitura inteira de arquivo grande é sempre bloqueada, e leitura com faixa explícita passa, mesmo que a faixa seja grande. Descartadas: bloquear sem saída (trava quando o arquivo inteiro é necessário) e liberar na segunda tentativa (o modelo aprende a insistir).
+- 2026-12-30 (humano): Claude e Codex na mesma demanda. Descartado: Claude primeiro (deixaria o Codex sem a melhoria pedida para os dois).
+- 2026-12-30 (humano): age só em projeto com Audora. Descartado: todo projeto (mudaria repositórios que não usam o framework).
+- 2026-12-30 (humano): `docs/audora/` e arquivos do plugin passam inteiros. Descartados: todo Markdown (README longo seguiria entrando) e nenhuma exceção (planos reais têm de 302 a 852 linhas e a execute os lê inteiros).
 - 2026-12-30 (IA): limite 200, o número que execute e debug já usam.
 - 2026-12-30 (humano): portão de escopo APROVADO ("aprovo o escopo"), 13 critérios.
+
+## medicao
+
+2026-12-30 (/13), Claude Code 2.1.332, `sonnet`, 3 runs por braço, US$ 1,34 no total (com o run do subagente). Tarefa: achar e consertar 1 defeito em projeto Node com 3 módulos de 628 a 760 linhas.
+
+| run | chars lidos | US$ | teste | inteiros | em fatias | recusas | chamadas | s |
+|---|---|---|---|---|---|---|---|---|
+| sem 1 / 2 / 3 | 14967 / 16078 / 15355 | 0,244 / 0,155 / 0,171 | 3 de 3 | 3 / 3 / 3 | 0 / 0 / 0 | 0 / 0 / 0 | 5 / 5 / 7 | 15 / 15 / 17 |
+| com 1 / 2 / 3 | 8418 / 7879 / 13528 | 0,242 / 0,148 / 0,170 | 3 de 3 | 0 / 0 / 0 | 0 / 0 / 0 | 1 / 1 / 1 | 7 / 7 / 7 | 21 / 18 / 22 |
+| média sem → com | 15467 → 9942 (-36%) | 0,190 → 0,187 (-2%) | igual | 3 → 0 | 0 | 0 → 1 | 5,7 → 7,0 | 15,7 → 20,3 (+29%) |
+
+- Lê menos e resolve igual; o custo não mudou de forma perceptível e o tempo subiu. n=3 e uma tarefa só: indício, não prova.
+- Ninguém contornou a trava em fatias.
+- Limite da fixture: os 3 `cat` vinham no mesmo comando do teste que falha, e o Claude Code corta a saída de comando com erro (~10 mil chars de 68 mil). Sem o corte, o braço sem trava leria mais.
+- /11: `cat` de 760 linhas dentro de subagente foi recusado com a mensagem da trava.
+- Codex: só o bloqueio foi provado (`tests/codex-hook-probe.sh`, 4 de 4, `codex-cli 0.166.0-alpha.6`); economia não medida.
 
 ## delta
 
