@@ -23,39 +23,19 @@ inteira" = pedir o arquivo sem dizer a faixa, pela ferramenta de leitura ou por
 comando de shell que só despeja o conteúdo (`cat`, `nl`, `less`, `more`,
 `Get-Content`, `gc`, `type`).
 
-- **guarda-leitura/1** — QUANDO o modelo pedir leitura inteira de arquivo grande
-  num projeto com Audora O SISTEMA DEVE recusar antes de o conteúdo entrar no
-  contexto, no Claude Code e no Codex
-- **guarda-leitura/2** — QUANDO recusar O SISTEMA DEVE dizer ao modelo o nome do
-  arquivo, o total de linhas e a saída: ler o trecho do mapa do plano ou buscar
-  o símbolo e pedir a faixa
-- **guarda-leitura/3** — QUANDO o pedido trouxer faixa explícita (`offset` ou
-  `limit`, `sed -n`, `head`, `tail`, `-TotalCount`, `-Tail`) O SISTEMA DEVE
-  deixar passar, qualquer que seja o tamanho da faixa
-- **guarda-leitura/4** — QUANDO o arquivo tiver 200 linhas ou menos O SISTEMA
-  DEVE deixar passar
-- **guarda-leitura/5** — QUANDO o comando de shell mandar o conteúdo para um
-  filtro ou para outro arquivo (`cat x | grep y`, `cat x > y`) O SISTEMA DEVE
-  deixar passar
-- **guarda-leitura/6** — QUANDO um comando composto ou com vários arquivos
-  incluir ao menos uma leitura inteira de arquivo grande O SISTEMA DEVE recusar
-  o comando e nomear cada arquivo grande
-- **guarda-leitura/7** — QUANDO o arquivo estiver em `docs/audora/` do projeto ou
-  dentro do próprio plugin O SISTEMA DEVE deixar passar
-- **guarda-leitura/8** — QUANDO o projeto não tiver `MEMORY.md` com
-  `memory-schema` O SISTEMA DEVE deixar passar toda leitura
-- **guarda-leitura/9** — QUANDO o arquivo não existir, for imagem, PDF, notebook
-  ou binário O SISTEMA DEVE deixar passar, e a ferramenta responde como hoje
-- **guarda-leitura/10** — QUANDO a trava falhar ou não entender o pedido O
-  SISTEMA DEVE deixar passar, sem travar a sessão
-- **guarda-leitura/11** — QUANDO um subagente fizer leitura inteira de arquivo
-  grande O SISTEMA DEVE aplicar a mesma regra da sessão principal
-- **guarda-leitura/12** — QUANDO o plugin for instalado no Codex O SISTEMA DEVE
-  avisar que a trava só age depois de o usuário confiar no hook em `/hooks`, e
-  nunca anunciar a trava como ativa antes disso
-- **guarda-leitura/13** — QUANDO a demanda chegar ao portão final O SISTEMA DEVE
-  mostrar a mesma tarefa rodada sem e com a trava: caracteres lidos, custo,
-  resultado da tarefa e quantas vezes o arquivo inteiro foi lido em fatias
+- **guarda-leitura/1** — QUANDO o modelo pedir leitura inteira de arquivo grande num projeto com Audora O SISTEMA DEVE recusar antes de o conteúdo entrar no contexto, no Claude Code e no Codex
+- **guarda-leitura/2** — QUANDO recusar O SISTEMA DEVE dizer ao modelo o nome do arquivo, o total de linhas e a saída: ler o trecho do mapa do plano ou buscar o símbolo e pedir a faixa
+- **guarda-leitura/3** — QUANDO o pedido trouxer faixa explícita (`offset` ou `limit`, `sed -n`, `head`, `tail`, `-TotalCount`, `-Tail`) O SISTEMA DEVE deixar passar, qualquer que seja o tamanho da faixa
+- **guarda-leitura/4** — QUANDO o arquivo tiver 200 linhas ou menos O SISTEMA DEVE deixar passar
+- **guarda-leitura/5** — QUANDO o comando de shell mandar o conteúdo para um filtro ou para outro arquivo (`cat x | grep y`, `cat x > y`) O SISTEMA DEVE deixar passar
+- **guarda-leitura/6** — QUANDO um comando composto ou com vários arquivos incluir ao menos uma leitura inteira de arquivo grande O SISTEMA DEVE recusar o comando e nomear cada arquivo grande
+- **guarda-leitura/7** — QUANDO o arquivo estiver em `docs/audora/` do projeto ou dentro do próprio plugin O SISTEMA DEVE deixar passar
+- **guarda-leitura/8** — QUANDO o projeto não tiver `MEMORY.md` com `memory-schema` O SISTEMA DEVE deixar passar toda leitura
+- **guarda-leitura/9** — QUANDO o arquivo não existir, for imagem, PDF, notebook ou binário O SISTEMA DEVE deixar passar, e a ferramenta responde como hoje
+- **guarda-leitura/10** — QUANDO a trava falhar ou não entender o pedido O SISTEMA DEVE deixar passar, sem travar a sessão
+- **guarda-leitura/11** — QUANDO um subagente fizer leitura inteira de arquivo grande O SISTEMA DEVE aplicar a mesma regra da sessão principal
+- **guarda-leitura/12** — QUANDO o plugin for instalado no Codex O SISTEMA DEVE avisar que a trava só age depois de o usuário confiar no hook em `/hooks`, e nunca anunciar a trava como ativa antes disso
+- **guarda-leitura/13** — QUANDO a demanda chegar ao portão final O SISTEMA DEVE mostrar a mesma tarefa rodada sem e com a trava: caracteres lidos, custo, resultado da tarefa e quantas vezes o arquivo inteiro foi lido em fatias
 
 ## fora-de-escopo
 
@@ -90,6 +70,19 @@ Modelo barato para resumir leitura ou escrever código; reduzir saída de suíte
 
 ## e2e
 
-pendente
+- guarda-leitura/1 · passou · Read, `cat` e Codex real recusados sem conteúdo no retorno
+- guarda-leitura/2 · passou · recusa traz arquivo, 412 linhas e a saída
+- guarda-leitura/3 · passou · Read com offset/limit e `sed -n` devolveram conteúdo
+- guarda-leitura/4 · passou · arquivo de 50 linhas lido; 200/201 no teste
+- guarda-leitura/5 · passou · `cat | wc -l` devolveu a contagem
+- guarda-leitura/6 · passou · `cat pequeno grande` recusado, só o grande nomeado
+- guarda-leitura/7 · passou · plano de 412 linhas lido por Read e `cat`
+- guarda-leitura/8 · passou · projeto sem `MEMORY.md` lê inteiro
+- guarda-leitura/9 · passou · inexistente dá erro normal; PNG lido
+- guarda-leitura/10 · passou · `cat src/gr*.js` passou e a sessão seguiu
+- guarda-leitura/11 · passou · `cat` de 760 linhas recusado dentro de subagente
+- guarda-leitura/12 · passou · sem confiança o hook não roda; textos avisam
+- guarda-leitura/13 · passou · 6 runs, tabela em `## medicao`
+relatório: local: docs/audora/e2e/e2e-guarda-leitura.md
 
 ## feedback-reprovacao
