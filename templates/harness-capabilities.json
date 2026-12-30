@@ -99,6 +99,15 @@
                                                                                "agents/curador.md"
                                                                            ],
                                                              "semantics":  "cooperative-access-control"
+                                                         },
+                                                         {
+                                                             "id":  "read_guard",
+                                                             "declared":  false,
+                                                             "required":  false,
+                                                             "artifacts":  [
+                                                                               "hooks/leitura-guard"
+                                                                           ],
+                                                             "semantics":  "requires-user-hook-trust"
                                                          }
                                                      ]
                                 }

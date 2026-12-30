@@ -3,6 +3,19 @@
   "version": "0.17.0",
   "skills": "./codex-skills/",
   "hooks": {
-    "hooks": {}
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "^Bash$",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "\"${PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard",
+              "commandWindows": "& \"${PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard"
+            }
+          ]
+        }
+      ]
+    }
   }
 }

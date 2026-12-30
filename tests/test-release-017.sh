@@ -21,7 +21,7 @@ done
 codex="$(read_json "$ROOT/.codex-plugin/plugin.json")"
 assert_eq hooks,name,skills,version "$(perl -MJSON::PP -0777 -e 'my$d=eval{decode_json(<>)};print join ",",sort keys%{ref($d)eq"HASH"?$d:{}}' <<< "$codex")" 'release-017 Codex tem somente metadados e superfícies explícitas'
 assert_eq ./codex-skills/ "$(json_field skills <<< "$codex")" 'release-017 skills Codex ficam em superfície separada'
-assert_eq '{"hooks":{}}' "$(json_field hooks <<< "$codex")" 'release-017 hooks Codex são explicitamente vazios'
+assert_eq '["leitura-guard"]' "$(perl -MJSON::PP -0777 -e 'my$d=eval{decode_json(<>)};my$e=$d->{hooks}{hooks};print JSON::PP->new->canonical->encode([map{my$k=$_;map{map{$_->{command}=~/run-hook\.cmd" (\S+)$/}@{$_->{hooks}}}@{$e->{$k}}}sort keys%$e])' <<< "$codex")" 'release-017 hooks Codex explícitos: só a trava de leitura (guarda-leitura/12)'
 for forbidden in mcp auth; do
   key_count="$(perl -MJSON::PP -0777 -e 'my$kind=shift;my$d=eval{decode_json(<>)};my$n=0;sub walk{my$v=shift;if(ref($v)eq"HASH"){for my$k(keys%$v){$n++ if $kind eq"mcp"?$k=~/mcp/i:$k=~/auth|credential|api[_-]?key|token/i;walk($v->{$k})}}elsif(ref($v)eq"ARRAY"){walk($_)for@$v}}walk($d);print$n' "$forbidden" <<< "$codex")"
   assert_eq 0 "$key_count" "release-017 manifesto não configura $forbidden"

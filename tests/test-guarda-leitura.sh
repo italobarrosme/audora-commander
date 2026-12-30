@@ -149,4 +149,17 @@ assert_contains "$(bash hooks/doctor manifest --root "$PKG" 2>&1)" '"path":"hook
 CAP=templates/harness-capabilities.json
 assert_eq '{"artifacts":["hooks/hooks.json","hooks/leitura-guard"],"declared":true,"id":"read_guard","required":true,"semantics":"pre-read-deny"}' \
   "$(campo $CAP harnesses claude capabilities 4)" "guarda-leitura/11 capacidade no Claude"
+
+# === registro no Codex (/1, /12); a prova no binário real é tests/codex-hook-probe.sh ===
+CX=.codex-plugin/plugin.json
+assert_eq '[{"hooks":[{"command":"\"${PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard","commandWindows":"& \"${PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard","type":"command"}],"matcher":"^Bash$"}]' \
+  "$(campo $CX hooks hooks PreToolUse)" "guarda-leitura/12 comando no Codex"
+assert_eq "{\"PreToolUse\":$(campo $CX hooks hooks PreToolUse)}" "$(campo $CX hooks hooks)" "guarda-leitura/12 nenhum outro hook no Codex"
+flat() { tr -d '\r' < "$1" | tr '\n' ' ' | tr -s ' '; }
+sk="$(flat codex-skills/audora-commander/SKILL.md)"
+assert_contains "$sk" 'A trava de leitura só age depois que o usuário confiar no hook em /hooks; sem essa confirmação, não a anuncie como ativa.' "guarda-leitura/12 entrada Codex não finge trava ativa"
+assert_contains "$sk" 'SessionStart e os guards de memória não estão integrados' "guarda-leitura/12 demais hooks seguem fora"
+assert_eq '{"artifacts":["hooks/leitura-guard"],"declared":false,"id":"read_guard","required":false,"semantics":"requires-user-hook-trust"}' \
+  "$(campo $CAP harnesses codex capabilities 4)" "guarda-leitura/12 capacidade Codex não declarada"
+bash tests/codex-hook-probe.sh >/dev/null 2>&1; assert_eq 3 "$?" "guarda-leitura/12 sonda sem --codex-bin → 3"
 report
