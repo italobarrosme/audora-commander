@@ -4,3 +4,10 @@ docs/study/
 .env
 tests/evals/results/
 /.audora/
+
+# audora-commander: specs, planos, e2e e depuracao ficam so no disco
+docs/audora/specs/
+docs/audora/planos/
+docs/audora/e2e/
+docs/audora/depuracao/
+# fim audora-commander
