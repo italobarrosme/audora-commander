@@ -124,4 +124,29 @@ lg Bash '{"command":["cat","g.ts"]}' "$P"; passa "guarda-leitura/10 command em l
 perl -e 'print q({"tool_name":"Bash","cwd":"/","tool_input":{"command":"echo ), "a " x 100000, q("}})' > "$SP/longo"
 SECONDS=0; out="$(bash "$HOOK" < "$SP/longo" 2>"$SP/err")"; code=$?; err="$(cat "$SP/err")"; passa "guarda-leitura/10 comando de 200 KB"
 [ "$SECONDS" -lt 10 ] && ok || ko "guarda-leitura/10 comando de 200 KB em ${SECONDS}s (teto 10)"
+
+# === registro no Claude Code (/1, /11) ===
+# campo <arquivo> <chave>... — valor JSON (objeto/lista em forma canônica)
+campo() {
+  local f="$1"; shift
+  perl -MJSON::PP -0777 -e 'my $j = JSON::PP->new->canonical; my $f = shift; open my $h, "<", $f; my $d = eval { $j->decode(<$h>) };
+    for (@ARGV) { $d = ref $d eq "ARRAY" ? $d->[$_] : ref $d eq "HASH" ? $d->{$_} : undef } print ref $d ? $j->encode($d) : $d // ""' "$f" "$@"
+}
+HJ=hooks/hooks.json
+assert_eq Write "$(campo $HJ hooks PreToolUse 0 matcher)" "guarda-leitura/11 anuncio-guard segue no índice 0"
+assert_eq 'Read|Bash|PowerShell' "$(campo $HJ hooks PreToolUse 1 matcher)" "guarda-leitura/11 matcher no Claude"
+assert_eq '[{"async":false,"command":"\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard","shell":"bash","type":"command"}]' \
+  "$(campo $HJ hooks PreToolUse 1 hooks)" "guarda-leitura/11 comando no Claude"
+lb 'cat g.ts'; direto="$out"
+pl="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat g.ts\"},\"cwd\":$(js "$P"),\"agent_id\":\"a1\",\"agent_type\":\"Explore\"}"
+lg_raw "$pl"; assert_eq "$direto" "$out" "guarda-leitura/11 subagente recebe a mesma recusa"
+out="$(printf '%s' "$pl" | bash hooks/run-hook.cmd leitura-guard 2>&1)"; code=$?
+assert_eq 0 "$code" "guarda-leitura/11 wrapper → exit 0"; assert_eq "$direto" "$out" "guarda-leitura/11 wrapper repassa a recusa"
+SECONDS=0; printf '{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/"}' | bash hooks/run-hook.cmd leitura-guard
+[ "$SECONDS" -lt 10 ] && ok || ko "guarda-leitura/10 comando sem leitura em ${SECONDS}s (teto 10)"
+PKG="$SP/pacote"; mkdir -p "$PKG"; cp -R .claude-plugin agents hooks skills templates install.cmd install.sh "$PKG/"; rm "$PKG/hooks/leitura-guard" 2>/dev/null
+assert_contains "$(bash hooks/doctor manifest --root "$PKG" 2>&1)" '"path":"hooks/leitura-guard"' "guarda-leitura/11 doctor cobra o hook ausente"
+CAP=templates/harness-capabilities.json
+assert_eq '{"artifacts":["hooks/hooks.json","hooks/leitura-guard"],"declared":true,"id":"read_guard","required":true,"semantics":"pre-read-deny"}' \
+  "$(campo $CAP harnesses claude capabilities 4)" "guarda-leitura/11 capacidade no Claude"
 report

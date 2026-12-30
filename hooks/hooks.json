@@ -24,6 +24,17 @@
             "async": false
           }
         ]
+      },
+      {
+        "matcher": "Read|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" leitura-guard",
+            "shell": "bash",
+            "async": false
+          }
+        ]
       }
     ],
     "PostToolUse": [

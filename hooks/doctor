@@ -21,7 +21,7 @@ my @required = (
   (map { "skills/$_/SKILL.md" } qw(audora-commander memory scope plan execute e2e validate debug cleanup)),
   (map { "skills/memory/references/$_" } qw(bootstrap.md registrar-no.md compactar.md versionamento.md consultar.md proveniencia.md transacoes.md dreaming.md permissoes.md session-review.md)),
   (map { "skills/validate/references/$_" } qw(sync.md revisao-adversarial.md fechamento-light.md decisoes-vivas.md)),
-  (map { "hooks/$_" } qw(hooks.json session-start run-hook.cmd memory-guard memory-validate anuncio-guard gate cleanup cleanup-managed versionamento doctor memory-query memory-provenance trace-normalize memory-store dream dream-executor dream-publication-lib.pl session-review)),
+  (map { "hooks/$_" } qw(hooks.json session-start run-hook.cmd memory-guard memory-validate anuncio-guard leitura-guard gate cleanup cleanup-managed versionamento doctor memory-query memory-provenance trace-normalize memory-store dream dream-executor dream-publication-lib.pl session-review)),
   'templates/distribution-manifest.json', 'templates/harness-capabilities.json',
   (map { "templates/$_" } qw(memory-event-schema.json memory-snapshot-schema.json trace-event-schema.json trace-manifest-schema.json trace-policy.json)),
   (map { "templates/$_" } qw(memory-transaction-schema.json dream-run-schema.json dream-finding-schema.json dream-proposal-schema.json dream-policy.json dream-evaluation-schema.json dream-evaluation-profile.json dream-pilot-plan-schema.json)),
