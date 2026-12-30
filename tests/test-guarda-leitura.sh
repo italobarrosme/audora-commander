@@ -4,8 +4,8 @@ source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
 HOOK="$ROOT/hooks/leitura-guard"
 
-# js <texto> — string JSON (bytes UTF-8 preservados)
-js() { T="$1" perl -MJSON::PP -e 'print JSON::PP->new->allow_nonref->encode($ENV{T})'; }
+# js <texto> — string JSON (sem perl: são centenas de casos)
+js() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; printf '"%s"' "$s"; }
 # linhas <n> <arquivo> [sem-fim] — n linhas; sem-fim = última sem \n
 linhas() {
   mkdir -p "$(dirname "$2")"
@@ -80,4 +80,48 @@ if command -v cygpath >/dev/null 2>&1; then
   lr "$(cygpath -u "$(cygpath -m "$P/g.ts")")"; recusa "guarda-leitura/1 caminho POSIX"
 fi
 lg Read '{"file_path":"g.ts"}' "$P"; recusa "guarda-leitura/1 caminho relativo ao cwd"
+
+# === shell (/1, /3, /5, /6, /10) ===
+linhas 300 "$P/h.ts"; linhas 10 "$P/p.ts"; linhas 412 "$P/src/big.ts"
+lb() { lg "${2:-Bash}" "{\"command\":$(js "$1")}" "$P"; }
+for c in 'cat g.ts' 'nl -ba g.ts' 'less g.ts' 'more g.ts' 'cat "g.ts"' "cat 'g.ts'" 'cat g.ts 2>/dev/null' 'cat g.ts 2>&1' 'cat ./g.ts' \
+         'cat -- g.ts' '/usr/bin/cat g.ts' 'cd src && cat big.ts' 'cd src; cat ../g.ts' 'git status; cat g.ts' 'cat p.ts || cat g.ts' $'ls\ncat g.ts' "cat ${P// /\\ }/g.ts"; do
+  lb "$c"; recusa "guarda-leitura/1 [$c]"
+done
+for c in 'Get-Content g.ts' 'gc g.ts' 'get-content -Raw g.ts' 'Get-Content -Path g.ts -Encoding UTF8' 'Get-Content -LiteralPath "g.ts"' 'type g.ts' 'Get-Content .\src\big.ts' 'Set-Location src; gc big.ts' 'Get-Content g.ts 2>$null' 'gc p.ts,g.ts'; do
+  lb "$c" PowerShell; recusa "guarda-leitura/1 PowerShell [$c]"
+done
+lb 'Get-Content g.ts'; recusa "guarda-leitura/1 Codex manda PowerShell como Bash"
+if command -v cygpath >/dev/null 2>&1; then
+  lb "cat \"$(cygpath -m "$P/g.ts")\""; recusa "guarda-leitura/1 shell C:/"
+  lb "Get-Content '$(cygpath -w "$P/g.ts")'"; recusa "guarda-leitura/1 shell C:\\"
+fi
+
+# faixa explícita (/3)
+for c in "sed -n '1,400p' g.ts" 'head -n 400 g.ts' 'tail -300 g.ts' 'Get-Content g.ts -TotalCount 400' 'gc g.ts -Tail 300' 'gc -Head 5 g.ts' 'gc g.ts -First 5'; do
+  lb "$c"; passa "guarda-leitura/3 [$c]"
+done
+
+# filtro ou arquivo (/5)
+for c in 'cat g.ts | grep x' 'cat g.ts > y' 'cat g.ts >> y' 'cat g.ts 2>/dev/null | wc -l' 'Get-Content g.ts | Select-Object -First 5' 'cat g.ts &> y'; do
+  lb "$c"; passa "guarda-leitura/5 [$c]"
+done
+
+# composto e vários arquivos (/6)
+lb 'cat p.ts g.ts h.ts g.ts'
+assert_eq "leitura-guard: leitura inteira recusada — g.ts (412 linhas; limite 200); h.ts (300 linhas; limite 200). $DICA" "$(razao)" "guarda-leitura/6 nomeia cada arquivo grande uma vez"
+lb 'cat g.ts | wc -l; cat h.ts'; recusa "guarda-leitura/6 parte com filtro não livra a outra"
+assert_not_contains "$(razao)" 'g.ts' "guarda-leitura/6 só o arquivo que entraria inteiro"
+lb 'cat p.ts && ls'; passa "guarda-leitura/6 composto só com arquivo pequeno"
+lb "cat g.ts; touch canario"; recusa "guarda-leitura/10 composto com efeito"; assert_no_file "$P/canario" "guarda-leitura/10 a trava não executa o comando"
+
+# não entendido (/10)
+for c in 'echo "cat g.ts"' 'grep cat g.ts' 'git show HEAD:g.ts' 'cat $F' 'cat "$F"' 'cat *.ts' 'cat `ls`' 'cat $(ls g.ts)' 'cd "$X" && cat big.ts' 'cd - ; cat g.ts' 'cat "g.ts' $'cat <<\'EOF\'\ncat g.ts\nEOF' 'cat' '' '# cat g.ts' 'echo a # ; cat g.ts'; do
+  lb "$c"; passa "guarda-leitura/10 [$c]"
+done
+lg Bash '{}' "$P"; passa "guarda-leitura/10 sem command"
+lg Bash '{"command":["cat","g.ts"]}' "$P"; passa "guarda-leitura/10 command em lista"
+perl -e 'print q({"tool_name":"Bash","cwd":"/","tool_input":{"command":"echo ), "a " x 100000, q("}})' > "$SP/longo"
+SECONDS=0; out="$(bash "$HOOK" < "$SP/longo" 2>"$SP/err")"; code=$?; err="$(cat "$SP/err")"; passa "guarda-leitura/10 comando de 200 KB"
+[ "$SECONDS" -lt 10 ] && ok || ko "guarda-leitura/10 comando de 200 KB em ${SECONDS}s (teto 10)"
 report

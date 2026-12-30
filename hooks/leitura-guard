@@ -12,6 +12,7 @@ raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)" || exit 0
 RAIZ_PLUGIN="$raiz" perl -Mutf8 -MJSON::PP -MEncode=encode -0777 -ne '
   use strict; use warnings;
   my $LIMITE = 200;
+  my $ABSOLUTO = qr{^(?:/|[A-Za-z]:[/\\])};
 
   # normaliza <caminho> <cwd> — absoluto em forma POSIX (/c/x), sem . nem ..
   sub normaliza {
@@ -75,6 +76,65 @@ RAIZ_PLUGIN="$raiz" perl -Mutf8 -MJSON::PP -MEncode=encode -0777 -ne '
     return $n > $LIMITE ? $n : 0;
   }
 
+  # partes_do_shell <comando> — comandos separados por && || ; & e fim de linha,
+  # cada um {w => palavras, passa => saída filtrada/desviada ou sintaxe que só o
+  # shell resolve}. Só lê o texto. Lista vazia = não entendeu.
+  sub partes_do_shell {
+    my ($c) = @_;
+    return () if $c =~ /<</;
+    my @partes = ({w => [], passa => 0});
+    my $w;
+    my $fim = sub { push @{$partes[-1]{w}}, $w if defined $w; $w = undef; };
+    for ($c) {
+      pos = 0;
+      while (pos() < length) {
+        if (/\G[ \t\r]+/gc) { $fim->(); }
+        elsif (!defined $w && /\G#[^\n]*/gc) { }
+        elsif (!defined $w && /\G[2-9]>{1,2}[ \t]*&?[^\s;|&]+/gc) { }
+        elsif (/\G(?:&>|\d?>|\|(?!\|))/gc) { $fim->(); $partes[-1]{passa} = 1; }
+        elsif (/\G(?:&&|\|\||[;&\n])/gc) { $fim->(); push @partes, {w => [], passa => 0}; }
+        elsif (/\G\x27([^\x27]*)\x27/gc) { $w .= $1; }
+        elsif (/\G"((?:[^"\\]|\\.)*)"/gcs) {
+          my $q = $1;
+          $partes[-1]{passa} = 1 if $q =~ /[\$`]/;
+          $q =~ s/\\(["\\])/$1/g;
+          $w .= $q;
+        }
+        elsif (/\G\\([^\w.])/gc) { $w .= $1; }
+        elsif (/\G[\$`*?\[\](){}<]/gc) { $w .= ""; $partes[-1]{passa} = 1; }
+        elsif (/\G([^\s"\x27\\;&|<>\$`*?\[\](){}]+|\\)/gc) { $w .= $1; }
+        else { return (); }
+      }
+    }
+    $fim->();
+    return @partes;
+  }
+  # pedidos_do_shell <comando> <cwd> — [caminho, cwd] de cada leitura inteira
+  sub pedidos_do_shell {
+    my ($c, $cwd) = @_;
+    my @out;
+    for my $parte (partes_do_shell($c)) {
+      my @w = @{$parte->{w}};
+      shift @w while @w && $w[0] =~ /^\w+=/;
+      my $cmd = lc(shift(@w) // "");
+      $cmd =~ s{^.*[/\\]}{}; $cmd =~ s/\.exe$//;
+      if ($cmd =~ /^(?:cd|chdir|pushd|sl|set-location)$/) {
+        # destino que só o shell resolve: caminho relativo depois dele não vale
+        my $vale = @w == 1 && !$parte->{passa} && $w[0] !~ m{^[-~]} && (defined $cwd || $w[0] =~ $ABSOLUTO);
+        $cwd = $vale ? normaliza($w[0], $cwd // "/") : undef;
+        next;
+      }
+      next if $parte->{passa} || $cmd !~ /^(?:cat|nl|less|more|type|gc|get-content)$/;
+      next if grep { /^-(?:tot\w*|tail|head|first|last)\b/i } @w;
+      @w = map { split /,/ } @w if $cmd =~ /^(?:gc|get-content)$/;
+      for my $a (@w) {
+        next if $a =~ /^-/;
+        push @out, [$a, $cwd // "/"] if defined $cwd || $a =~ $ABSOLUTO;
+      }
+    }
+    return @out;
+  }
+
   local $/ = "\n";
   my $d = eval { decode_json($_) };
   next unless ref $d eq "HASH" && ref $d->{tool_input} eq "HASH";
@@ -82,14 +142,18 @@ RAIZ_PLUGIN="$raiz" perl -Mutf8 -MJSON::PP -MEncode=encode -0777 -ne '
   my $cwd = $d->{cwd} // "/";
   next if ref $cwd;
   my @pedidos;
-  if (($d->{tool_name} // "") eq "Read") {
+  my $tool = $d->{tool_name} // "";
+  if ($tool eq "Read") {
     next if defined $i->{offset} || defined $i->{limit};
-    push @pedidos, $i->{file_path};
+    push @pedidos, [$i->{file_path}, $cwd];
+  } elsif ($tool =~ /^(?:Bash|PowerShell)$/ && !ref $i->{command}) {
+    @pedidos = pedidos_do_shell($i->{command} // "", $cwd);
   }
   my (@grandes, %visto);
-  for my $p (@pedidos) {
-    next if !defined $p || ref $p || $p eq "" || $visto{$p}++;
-    my $n = linhas_se_grande($p, $cwd) or next;
+  for (@pedidos) {
+    my ($p, $base) = @$_;
+    next if !defined $p || ref $p || $p eq "" || $visto{normaliza($p, $base)}++;
+    my $n = linhas_se_grande($p, $base) or next;
     push @grandes, "$p ($n linhas; limite $LIMITE)";
   }
   next unless @grandes;
