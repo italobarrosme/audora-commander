@@ -104,7 +104,7 @@ Aprendizados vivem em `docs/audora/aprendizados.md` (1 linha cada, consulta sele
 - entrega-clara | delivered | Entrega clara no chat → docs/audora/arquivo/2026-10-23-entrega-clara.md
 - gitignore-padrao | delivered | .gitignore padrão → docs/audora/arquivo/2026-10-26-gitignore-padrao.md
 - review-avulsa | planned | Review avulsa | Skill de review chamável fora do fluxo (pedir e receber review), que usa o revisor e lê os critérios do nó quando há MEMORY. | review, code-review, revisor, avulsa, criterios, disciplina | skills/, agents/revisor.md
-- guarda-leitura | in-progress | Guarda de leitura | Trava mecânica para a regra de ler arquivo grande por trecho; leitura com faixa explícita passa. | leitura, hook, tokens, contexto, trecho, shell, codex | hooks/, skills/execute/SKILL.md, .codex-plugin/plugin.json
+- guarda-leitura | delivered | Guarda de leitura → docs/audora/arquivo/2026-12-30-guarda-leitura.md
 
 - evolucao-contexto-memoria | planned | Contexto, memória e Dreaming | Evoluir contexto, distribuição e memória até Dreaming avaliado, por entregas independentes. | contexto, memoria, dreaming, concorrencia, distribuicao, auditoria | hooks/, skills/memory/, templates/, tests/
 - baseline-verificavel | delivered | Baseline verificável → docs/audora/arquivo/2026-11-18-baseline-verificavel.md

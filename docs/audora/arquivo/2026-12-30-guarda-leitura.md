@@ -1,9 +1,9 @@
 ---
 id: guarda-leitura
-estado: in-progress
+estado: delivered
 origem: humano
 depende-de: []
-arquivos: []
+arquivos: [.codex-plugin/plugin.json, .gitignore, CHANGELOG.md, MEMORY.md, PRD.md, README.md, README.pt-BR.md, codex-skills/audora-commander/SKILL.md, docs/audora/aprendizados.md, docs/audora/decisoes-vivas.md, hooks/doctor, hooks/hooks.json, hooks/leitura-guard, templates/harness-capabilities.json, tests/codex-hook-probe.sh, tests/test-guarda-leitura.sh, tests/test-release-017.sh]
 keywords: [leitura, hook, tokens, contexto, trecho, shell, codex]
 resumo: Trava mecânica para a regra de ler arquivo grande por trecho; leitura com faixa explícita passa.
 atualizado-em: 2026-12-30
@@ -49,6 +49,11 @@ Modelo barato para resumir leitura ou escrever código; reduzir saída de suíte
 - 2026-12-30 (humano): `docs/audora/` e arquivos do plugin passam inteiros. Descartados: todo Markdown (README longo seguiria entrando) e nenhuma exceção (planos reais têm de 302 a 852 linhas e a execute os lê inteiros).
 - 2026-12-30 (IA): limite 200, o número que execute e debug já usam.
 - 2026-12-30 (humano): portão de escopo APROVADO ("aprovo o escopo"), 13 critérios.
+- 2026-12-30 (humano): portão final APROVADO ("aprovo e pode mergear"), com merge local na `main` e decisão viva sem corte. e2e 13 de 13; gate exit 0 em 60c9fe1.
+- 2026-12-30 (humano): ressalva aceita — a trava é guia, não muro: fatias, `cat < arquivo`, `cat *.ts` e script passam.
+- 2026-12-30 (humano): ressalva aceita — no Codex só o bloqueio foi provado; economia não medida.
+- 2026-12-30 (humano): ressalva aceita — testes do Dreaming com prazo curto falham de forma intermitente sob carga e derrubam o gate.
+- 2026-12-30 (humano): ressalva aceita — a trava só chega aos plugins instalados com a release 0.18.0.
 
 ## medicao
 

@@ -49,6 +49,7 @@ Formato: `- AAAA-MM-DD | <versão ou —> | <id> | <1 frase> → docs/audora/arq
 - 2026-11-18 | 0.17.0 | piloto-codex-confirmacao | Execução real adicional confirmou o perfil corrigido (complete, sem propostas) e preservou o diagnóstico da primeira tentativa. → docs/audora/arquivo/2026-11-18-piloto-codex-confirmacao.md
 - 2026-11-18 | 0.17.0 | preflight-dreaming-operacao | Preflight incremental compara corpora sanitizados por evento antes do corte, sem chamar modelo nem presumir aceite do piloto. → docs/audora/arquivo/2026-11-18-preflight-dreaming-operacao.md
 - 2026-11-19 | 0.17.0 | release-017-multiharness | Release local limpa com manifesto integral, instalação nativa Claude Code e entrada Codex procedures-only sob demanda, preservando dados e configurações anteriores. → docs/audora/arquivo/2026-11-19-release-017-multiharness.md
+- 2026-12-30 | — | guarda-leitura | Hook `leitura-guard` recusa leitura inteira (Read ou shell) de arquivo com mais de 200 linhas em projeto com Audora, no Claude Code e no Codex; faixa explícita passa → docs/audora/arquivo/2026-12-30-guarda-leitura.md
 
 ## Histórico até 2026-10-01
 

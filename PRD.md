@@ -1,6 +1,6 @@
 # PRD — audora-commander
 
-> Última atualização: 2026-12-06
+> Última atualização: 2026-12-30
 
 ## O que é e para que serve
 
@@ -64,7 +64,10 @@ A carga medida do percurso MEDIUM é BASE57787/FULL67062bytes; tetos58000/67100.
   verificado; não carrega o framework completo ou executa doctor.
 - memory-guard limita índice~300linhas, nó~100 e PRD200. memory-validate confere
   seções, estados, índice/pasta, dependências e ciclos. anuncio-guard protege
-  a abertura de nó. Falha de hook não é alegação de isolamento obrigatório.
+  a abertura de nó. leitura-guard recusa leitura inteira de arquivo com mais de
+  200 linhas em projeto com Audora, no Claude e no Codex (que exige confiar no
+  hook em /hooks); faixa explícita passa. Falha de hook não é alegação de
+  isolamento obrigatório.
 - hooks/memory-provenance registra observações/hash e identidade disponível,
   preservando unknown sem inventar autoria histórica. Ativação é explícita.
 - hooks/memory-store fornece gateway cooperativo com revisão/CAS, journal,
@@ -113,8 +116,8 @@ Documentos de referência: docs/fundamentos.md e a spec de design do projeto.
    - `hooks/gate` compara contra HEAD: depois do commit não prova
      `gate-asserts:` nem teste apagado.
 4. Candidato a nó: ressalvas do `plano-mapa`.
-   - /4 e /8 só têm guarda de texto; plan ainda pode ler arquivo grande
-     inteiro; custo da execute +3,7% (n=1) — medir numa demanda maior.
+   - /4 e /8 só têm guarda de texto; custo da execute +3,7%
+     (n=1) — medir numa demanda maior.
 5. Candidato a nó: observações do `evals-comportamento` (achado restante:
    `retomada-execute`): mutação `scope-lei-de-ferro` sem efeito em 1 run
    (`--runs 3`); `test-evals*.sh` ~400 s acima do `SUITE_TIMEOUT` padrão.
@@ -134,6 +137,12 @@ Documentos de referência: docs/fundamentos.md e a spec de design do projeto.
 8. Candidato a nó: ressalvas do dreaming-codex aceitas no portão.
    - pilot-plan ainda vincula runners v1; comparador executável vincula Codex.
 9. Release local 0.17.0: pacote limpo e instalação nas duas CLIs; Codex usa
-   entrada com namespace e procedimentos sob demanda. Hooks Codex não portados.
+   entrada com namespace e procedimentos sob demanda. No Codex só a
+   leitura-guard foi portada.
 10. Futuro: piloto com modelo validado, qualificação/publicação Codex e E9
     incremental. Instalação, dados, credenciais e custos exigem operação explícita.
+11. Candidato a nó: ressalvas do `guarda-leitura` aceitas no portão.
+   - Trava é guia: fatias, `cat < arquivo`, `cat *.ts` e script passam.
+   - No Codex só o bloqueio foi provado; economia não medida.
+   - Testes do Dreaming com prazo curto falham sob carga e derrubam o gate.
+   - Release 0.18.0 para a trava chegar aos plugins instalados.
