@@ -45,14 +45,14 @@ Full foundations: [docs/fundamentos.md](docs/fundamentos.md) (in Portuguese).
 
 ## Installation
 
-### Version 0.17.0 — clean local release (Claude Code and Codex)
+### Version 0.18.0 — clean local release (Claude Code and Codex)
 
 Use a clean release marketplace containing `plugins/audora-commander`:
 
 ```bash
-claude plugin marketplace add "/path/to/audora/releases/0.17.0" --scope user
+claude plugin marketplace add "/path/to/audora/releases/0.18.0" --scope user
 claude plugin install audora-commander@audora-commander-releases --scope user
-codex plugin marketplace add "/path/to/audora/releases/0.17.0"
+codex plugin marketplace add "/path/to/audora/releases/0.18.0"
 codex plugin add audora-commander@audora-commander-releases
 ```
 

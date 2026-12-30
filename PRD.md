@@ -9,7 +9,7 @@ Claude Code, com procedimentos em plugin nativo Codex e adaptador experimental
 de Dreaming para Codex. Público:
 dev solo ou time pequeno em projetos web/mobile/api. Princípios: MEMORY vivo,
 planejamento just-in-time, separação O Quê/Como, processo proporcional ao risco
-e execução pela IA com decisões humanas. A versão do plugin é 0.17.0.
+e execução pela IA com decisões humanas. A versão do plugin é 0.18.0.
 
 ## Stack
 
@@ -136,7 +136,7 @@ Documentos de referência: docs/fundamentos.md e a spec de design do projeto.
      fresh exige distribuição atual idêntica à prova.
 8. Candidato a nó: ressalvas do dreaming-codex aceitas no portão.
    - pilot-plan ainda vincula runners v1; comparador executável vincula Codex.
-9. Release local 0.17.0: pacote limpo e instalação nas duas CLIs; Codex usa
+9. Release local 0.18.0: pacote limpo e instalação nas duas CLIs; Codex usa
    entrada com namespace e procedimentos sob demanda. No Codex só a
    leitura-guard foi portada.
 10. Futuro: piloto com modelo validado, qualificação/publicação Codex e E9
@@ -145,4 +145,3 @@ Documentos de referência: docs/fundamentos.md e a spec de design do projeto.
    - Trava é guia: fatias, `cat < arquivo`, `cat *.ts` e script passam.
    - No Codex só o bloqueio foi provado; economia não medida.
    - Testes do Dreaming com prazo curto falham sob carga e derrubam o gate.
-   - Release 0.18.0 para a trava chegar aos plugins instalados.

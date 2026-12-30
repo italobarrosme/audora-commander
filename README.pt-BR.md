@@ -44,14 +44,14 @@ Fundamentos completos: [docs/fundamentos.md](docs/fundamentos.md).
 
 ## Instalação
 
-### Versão 0.17.0 — release local limpa (Claude Code e Codex)
+### Versão 0.18.0 — release local limpa (Claude Code e Codex)
 
 Use um marketplace de release limpo contendo `plugins/audora-commander`:
 
 ```bash
-claude plugin marketplace add "/path/to/audora/releases/0.17.0" --scope user
+claude plugin marketplace add "/path/to/audora/releases/0.18.0" --scope user
 claude plugin install audora-commander@audora-commander-releases --scope user
-codex plugin marketplace add "/path/to/audora/releases/0.17.0"
+codex plugin marketplace add "/path/to/audora/releases/0.18.0"
 codex plugin add audora-commander@audora-commander-releases
 ```
 

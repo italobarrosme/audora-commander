@@ -9,7 +9,7 @@ description: Use quando chegar uma demanda de software no Codex ou uma retomada 
 LEI DE FERRO: INSTRUÇÃO DIRETA DO USUÁRIO PREVALECE SOBRE O FRAMEWORK
 ```
 
-**Anuncie ao começar:** "Usando Audora 0.17.0 no Codex para esta demanda."
+**Anuncie ao começar:** "Usando Audora 0.18.0 no Codex para esta demanda."
 
 ## Raiz e carregamento sob demanda
 

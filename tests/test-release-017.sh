@@ -12,10 +12,10 @@ for manifest in .claude-plugin/plugin.json .claude-plugin/marketplace.json .code
   data="$(read_json "$file")"
   if [ "$manifest" = .claude-plugin/marketplace.json ]; then
     assert_eq audora-commander "$(json_field plugins 0 name <<< "$data")" 'release-017 marketplace aponta o mesmo plugin'
-    assert_eq 0.17.0 "$(json_field plugins 0 version <<< "$data")" 'release-017 marketplace declara nova versão'
+    assert_eq 0.18.0 "$(json_field plugins 0 version <<< "$data")" 'release-017 marketplace declara nova versão'
   else
     assert_eq audora-commander "$(json_field name <<< "$data")" "release-017 nome estável: $manifest"
-    assert_eq 0.17.0 "$(json_field version <<< "$data")" "release-017 versão coerente: $manifest"
+    assert_eq 0.18.0 "$(json_field version <<< "$data")" "release-017 versão coerente: $manifest"
   fi
 done
 codex="$(read_json "$ROOT/.codex-plugin/plugin.json")"
